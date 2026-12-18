@@ -41,7 +41,8 @@ namespace TBClientLauncher
             this.root = root.TrimEnd('\\');
             if (!Exists(this.root, true)) throw new DirectoryNotFoundException("Папка игры не найдена.");
             string pin = Path.Combine(this.root, "tb-public.xml");
-            if (!Exists(pin, false)) throw new InvalidDataException("Отсутствует tb-public.xml.");
+            if (!Exists(pin, false))
+                throw new InvalidDataException("Нет tb-public.xml. Открой ярлык TBClient или запусти лаунчер из папки игры.");
 
             // Read only the exact public-key XML emitted by the publisher.
             string xml;

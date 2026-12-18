@@ -12,6 +12,21 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build-TBLauncher
 
 Готовый файл находится в out\TBClient.exe. Для сборки со своей иллюстрацией добавь параметр -Artwork с путём к JPEG или PNG. Стандартный рисунок порта и значок TB встроены в программу.
 
+### Запуск с рабочего стола
+
+Для тестовой копии с уже настроенными обновлениями выполни в папке проекта
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build-TBLauncher.ps1 -DesktopShortcut
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-TBLauncher.ps1 -PathsOnly
+~~~
+
+Первая команда пересоберёт лаунчер и создаст ярлык **TBClient - Play**. Он открывает out\TBClient.exe с явным параметром --game для %LOCALAPPDATA%\TBClient-Test-010. Папку проекта оставь на месте. Ярлык использует новую версию после каждой сборки. Отдельный EXE на рабочем столе и чужие ярлыки команда не заменяет. Вторая команда проверяет выбор каталога на временных файлах без сети и запуска игры.
+
+Начиная с лаунчера 0.1.1 отдельная копия TBClient.exe на рабочем столе Windows тоже может открыть подготовленную TBClient-Test-010. Вложенные папки рабочего стола в этот режим не входят. Для игроков можно добавить строку #define TBPackDesktopIcon 1 перед включением TBPack.iss в Inno Setup. Этот ярлык открывает установленный лаунчер в папке игры. Параметр TBPackNoIcons отключает создание всех ярлыков из TBPack.iss.
+
+### Команды лаунчера
+
 | Действие | Команда из каталога проекта |
 | --- | --- |
 | Проверить и установить обновления без старта игры | .\out\TBClient.exe --check |
@@ -19,7 +34,9 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build-TBLauncher
 | Открыть игру | .\out\TBClient.exe |
 | Указать другую подготовленную копию | .\out\TBClient.exe --game "D:\Games\TBClient" |
 
-Разработческая сборка из out использует %LOCALAPPDATA%\TBClient-Test-010, если в out нет своей игры и файла ревизии. В установленном клиенте TBClient.exe ищет игру рядом с собой. Для обоих вариантов нужны открытый ключ издателя tb-public.xml и счётчик tb-pack-revision.txt. Профиль Windows и выбор пользователя о передаче данных совместимы с TBClient.cmd. Передача статистики требует отдельного разрешения пользователя и наличия tb-collector.enabled. При включённой статистике процесс TBClient.exe продолжает обслуживать сессию без окна до выхода из игры.
+Параметр --game имеет приоритет. По умолчанию установленный лаунчер ищет игру рядом с собой. Сборка из out в каталоге проекта открывает %LOCALAPPDATA%\TBClient-Test-010. Автоматический переход к тестовой копии отключается, если рядом с EXE есть хотя бы один из элементов cstrike.exe, cstrike, tb-public.xml, tb-pack-revision.txt или .tbpack-work. Ключ издателя tb-public.xml и счётчик tb-pack-revision.txt должны находиться в папке игры. При ошибке не сбрасывай счётчик и не копируй ключ на рабочий стол.
+
+Профиль Windows и выбор пользователя о передаче данных совместимы с TBClient.cmd. Передача статистики требует отдельного разрешения пользователя и наличия tb-collector.enabled. При включённой статистике процесс TBClient.exe продолжает обслуживать сессию без окна до выхода из игры.
 
 - [Настроить обновления, выпустить пакет и проверить установку](TB-UPDATES.md)
 - [Настроить раздел TBClient в nDirect](TB-NDIRECT.md)

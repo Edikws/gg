@@ -2,7 +2,7 @@
 # Exercise the compiled GUI executable against the same public feed as players.
 # The only files changed are in an isolated per-run folder. No gameplay / consent / stats.
 [CmdletBinding()]
-param([ValidateRange(1,2147483647)][int]$Revision=1)
+param([ValidateRange(1,2147483647)][int]$Revision=1, [switch]$PathsOnly)
 Set-StrictMode -Version 2
 $ErrorActionPreference='Stop'
 $exe=Join-Path $PSScriptRoot 'out\TBClient.exe'
@@ -28,13 +28,68 @@ function Invoke-TestGui {
         return $p.ExitCode
     } finally { $p.Dispose() }
 }
-foreach ($f in @($exe,$key,$json)) { Assert-Path $f }
+function Test-DefaultGame {
+    # Exercise only the path resolver. Never start an executable from this fixture.
+    $type=[Reflection.Assembly]::Load($bin).GetType('TBClientLauncher.Options',$true)
+    $method=$type.GetMethod('DefaultGame',[Reflection.BindingFlags]'NonPublic,Static')
+    if (!$method) { throw 'Rebuild TBClient.exe to test DefaultGame.' }
+    $desktop="$stage\Desktop"
+    $testLocal="$stage\Local"
+    $copy="$testLocal\TBClient-Test-010"
+    foreach ($d in @("$desktop\Sub","$stage\Other",$copy)) { [void][IO.Directory]::CreateDirectory($d) }
+    [IO.File]::Copy($key,"$copy\tb-public.xml")
+    function Assert-DefaultGame([string]$launcher,[string]$expected) {
+        $actual=$method.Invoke($null,[object[]]@("$launcher\",$desktop,$testLocal))
+        if ($actual -cne $expected) { throw "Unexpected game directory: $actual (expected $expected)" }
+    }
+    Assert-DefaultGame $desktop $desktop
+    [void][IO.Directory]::CreateDirectory("$copy\.tbpack-work")
+    [IO.File]::WriteAllText("$copy\.tbpack-work\pending",'')
+    Assert-DefaultGame $desktop $copy
+    [IO.File]::Delete("$copy\.tbpack-work\pending")
+    [IO.Directory]::Delete("$copy\.tbpack-work")
+    [IO.File]::WriteAllText("$copy\cstrike.exe",'')
+    Assert-DefaultGame $desktop $desktop
+    [IO.File]::WriteAllText("$copy\tb-pack-revision.txt",'0')
+    Assert-DefaultGame $desktop $copy
+    foreach ($d in @("$desktop\Sub","$stage\Other")) { Assert-DefaultGame $d $d }
+    $outDir="$stage\Other\out"
+    [void][IO.Directory]::CreateDirectory($outDir)
+    Assert-DefaultGame $outDir $outDir
+    [IO.File]::WriteAllText("$stage\Other\Build-TBLauncher.ps1",'')
+    Assert-DefaultGame $outDir $copy
+    [void][IO.Directory]::CreateDirectory("$outDir\.tbpack-work")
+    Assert-DefaultGame $outDir $outDir
+    [IO.Directory]::Delete("$outDir\.tbpack-work")
+    [IO.Directory]::Delete($outDir)
+    [IO.File]::Delete("$stage\Other\Build-TBLauncher.ps1")
+    foreach ($name in @('cstrike.exe','cstrike','tb-public.xml','tb-pack-revision.txt','.tbpack-work')) {
+        $path="$desktop\$name"
+        $folder=$name -in @('cstrike','.tbpack-work')
+        if ($folder) { [void][IO.Directory]::CreateDirectory($path) } else { [IO.File]::WriteAllText($path,'') }
+        Assert-DefaultGame $desktop $desktop
+        if ($folder) { [IO.Directory]::Delete($path) } else { [IO.File]::Delete($path) }
+    }
+    [IO.File]::Delete("$copy\tb-public.xml")
+    Assert-DefaultGame $desktop $desktop
+    foreach ($name in @('cstrike.exe','tb-pack-revision.txt')) { [IO.File]::Delete("$copy\$name") }
+    foreach ($d in @("$desktop\Sub",$desktop,"$stage\Other",$copy,$testLocal)) { [IO.Directory]::Delete($d) }
+    Write-Host '[OK] Desktop, missing files, recovery, other folders and all five local markers.'
+}
+foreach ($f in @($exe,$key)) { Assert-Path $f }
 $bin=[IO.File]::ReadAllBytes($exe)
 $pe=[BitConverter]::ToInt32($bin,60)
 if ([BitConverter]::ToUInt16($bin,$pe+24+68) -ne 2) { throw 'Not a Windows GUI executable' }
 if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($key)) -cnotmatch '\A<RSAKeyValue><Modulus>[a-zA-Z0-9+/]{512}</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>\z') {
     throw 'Expected a public-only key'
 }
+if ($PathsOnly) {
+    New-Item -Path $stage -ItemType Directory | Out-Null
+    Test-DefaultGame
+    [IO.Directory]::Delete($stage,$false)
+    return
+}
+Assert-Path $json
 $envData=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($json))
 $bytes=[Convert]::FromBase64String($envData.payload)
 $csp=[Security.Cryptography.CspParameters]::new(24)
@@ -48,8 +103,9 @@ try {
 $pack=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($bytes))
 if ($pack.channel -cne 'TBClient-Windows-v1' -or $pack.revision -ne $Revision) { throw 'Incorrect local revision' }
 Write-Host "[OK] Windows GUI, local signature and revision $Revision."
-[void](New-Item -Path $stage -ItemType Directory)
+New-Item -Path $stage -ItemType Directory | Out-Null
 Write-Host "Test folder: $stage"
+Test-DefaultGame
 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
 [IO.File]::Copy($key,$pin)
 [IO.File]::WriteAllText($marker,'0')

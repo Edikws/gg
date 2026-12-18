@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # Offline build for Windows PowerShell and .NET Framework 4.8.
 [CmdletBinding()]
-param([ValidateNotNullOrEmpty()][string]$Artwork)
+param([ValidateNotNullOrEmpty()][string]$Artwork, [switch]$DesktopShortcut)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Use Windows PowerShell 5.1 on Windows.' }
@@ -32,6 +32,39 @@ function Assert-File([IO.FileInfo]$File) {
 }
 function Test-Entry([string]$Dir,[string]$Name) {
     return ([IO.DirectoryInfo]::new($Dir).GetFileSystemInfos($Name).Length -gt 0)
+}
+
+function New-TBDesktopShortcut([string]$Launcher) {
+    $desktop=[Environment]::GetFolderPath('DesktopDirectory')
+    $game=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'TBClient-Test-010'
+    Assert-Folder $desktop
+    foreach ($name in @('cstrike.exe','tb-public.xml','tb-pack-revision.txt')) {
+        Assert-File (Join-Path $game $name)
+    }
+    $leaf='TBClient - Play.lnk'
+    $path=Join-Path $desktop $leaf
+    $arguments='--game "'+$game+'"'
+    $shell=New-Object -ComObject WScript.Shell
+    if (!(Test-Entry $desktop $leaf)) {
+        # Publish without replacing a user's shortcut, even on concurrent builds.
+        $tmp=Join-Path $desktop ('.tb-'+[guid]::NewGuid().ToString('N')+'.lnk')
+        $link=$shell.CreateShortcut($tmp)
+        $link.TargetPath=$Launcher
+        $link.Arguments=$arguments
+        $link.WorkingDirectory=$game
+        $link.Description='TBClient | TOP-BOOST.NET'
+        $link.Save()
+        try { [IO.File]::Move($tmp,$path) }
+        finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+    }
+    Assert-File $path
+    $saved=$shell.CreateShortcut($path)
+    if ($saved.TargetPath -ne $Launcher -or $saved.Arguments -ne $arguments -or
+        $saved.WorkingDirectory -ne $game) {
+        throw "Unexpected shortcut target. Check the existing shortcut: $path"
+    }
+    Write-Host "[OK] Desktop shortcut: $path"
+    Write-Host "Game: $game"
 }
 
 function New-BadgePng([int]$Size) {
@@ -231,6 +264,7 @@ try {
     if (Test-Entry $stage 'previous.exe') { Assert-File $backup; [IO.File]::Delete($backup) }
     Write-Host "Built: $target"
     Write-Host "SHA256: $hash"
+    if ($DesktopShortcut) { New-TBDesktopShortcut $target }
 } finally {
     try {
         Assert-Folder $stage

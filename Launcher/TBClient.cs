@@ -10,8 +10,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("TBClient • TOP-BOOST.NET")]
 [assembly: AssemblyCompany("TOP-BOOST.NET")]
 [assembly: AssemblyProduct("TBClient")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyFileVersion("0.1.1.0")]
 
 namespace TBClientLauncher
 {
@@ -19,6 +19,41 @@ namespace TBClientLauncher
     {
         internal string Game;
         internal bool Check, Profile, AutoClose, Probe;
+
+        // Never redirect an incomplete installation or an update awaiting recovery.
+        static bool HasLocalGame(string root)
+        {
+            foreach (var name in new[] { "cstrike.exe", "cstrike", "tb-public.xml", "tb-pack-revision.txt", ".tbpack-work" })
+            {
+                try { File.GetAttributes(Path.Combine(root,name)); return true; }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+            }
+            return false;
+        }
+
+        internal static string DefaultGame(string launcherDirectory, string desktop, string local)
+        {
+            var dir=new DirectoryInfo(launcherDirectory);
+            if (dir.Parent==null) return dir.FullName;
+            string root=dir.FullName.TrimEnd('\\','/');
+            bool onDesktop=!String.IsNullOrEmpty(desktop) &&
+                String.Equals(root,desktop.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase);
+            bool fromBuild=dir.Name.Equals("out",StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(Path.Combine(dir.Parent.FullName,"Build-TBLauncher.ps1"));
+            if ((!onDesktop && !fromBuild) || String.IsNullOrEmpty(local) || HasLocalGame(root)) return root;
+
+            string test=Path.Combine(local,"TBClient-Test-010");
+            if (fromBuild) return test;
+            // A loose desktop copy may use the enrolled test game only. No directory search.
+            if (!File.Exists(Path.Combine(test,"tb-public.xml"))) return root;
+            var trust=new PackTrust(test);
+            if (trust.Exists(Path.Combine(test,".tbpack-work","pending"),false) ||
+                (trust.Exists(Path.Combine(test,"cstrike.exe"),false) &&
+                 trust.Exists(Path.Combine(test,"tb-pack-revision.txt"),false))) return test;
+            return root;
+        }
+
         internal static Options Parse(string[] args)
         {
             var config = new Options();
@@ -40,18 +75,10 @@ namespace TBClientLauncher
             }
             if ((config.Check && config.Profile) || (!config.Check && config.AutoClose))
                 throw new ArgumentException(usage);
-            var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (config.Game==null)
-            {
-                config.Game=dir.FullName;
-                // Developer build only. Installed copies must always open their own directory.
-                if (dir.Name.Equals("out",StringComparison.OrdinalIgnoreCase) && dir.Parent!=null &&
-                    File.Exists(Path.Combine(dir.Parent.FullName,"Build-TBLauncher.ps1")) &&
-                    !File.Exists(Path.Combine(dir.FullName,"cstrike.exe")) &&
-                    !File.Exists(Path.Combine(dir.FullName,"tb-pack-revision.txt")))
-                    config.Game=Path.Combine(local,"TBClient-Test-010");
-            }
+                config.Game=DefaultGame(AppDomain.CurrentDomain.BaseDirectory,
+                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),local);
             config.Game=Path.GetFullPath(config.Game).TrimEnd('\\','/');
             if (config.Game.Length<4 || config.Game[1]!=':' || config.Game[2]!='\\' ||
                 !Directory.Exists(config.Game))
@@ -68,7 +95,7 @@ namespace TBClientLauncher
 
     internal static class Program
     {
-        internal const string Version="0.1.0";
+        internal const string Version="0.1.1";
         internal static void CheckIdle()
         {
             Process[] processes=Process.GetProcessesByName("cstrike");
