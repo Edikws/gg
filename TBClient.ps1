@@ -118,11 +118,16 @@ try {
         return
     }
     $Game=(Resolve-Path -LiteralPath $Game).Path
-    if (!(Test-Path "$Game\cstrike.exe")) { throw 'Missing cstrike.exe' }
     if (!$Profile) {
-        try { UpdateGame } catch { if ($CheckOnly) { throw }; Write-Warning "Update skipped. $_" }
-        if ($CheckOnly) { return }
+        if ((Test-Path -LiteralPath "$Game\tb-pack-revision.txt") -or (Test-Path -LiteralPath "$Game\.tbpack-work")) {
+            # A failed recovery must stop launch. A network error is handled by the updater.
+            & "$PSScriptRoot\Update-TBPack.ps1" -Game $Game -CheckOnly:$CheckOnly
+        } else {
+            try { UpdateGame } catch { if ($CheckOnly) { throw }; Write-Warning "Update skipped. $_" }
+        }
     }
+    if (!(Test-Path -LiteralPath "$Game\cstrike.exe" -PathType Leaf)) { throw 'Missing cstrike.exe' }
+    if ($CheckOnly -and !$Profile) { return }
     [void][IO.Directory]::CreateDirectory($queue)
     $key="$homeDir\profile.key"
     if (!(Test-Path $key)) {
