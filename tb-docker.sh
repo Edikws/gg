@@ -77,13 +77,15 @@ PY
  *) exit 2;;
 esac
 for i in {1..10}; do
-    if docker exec "$proxy" sh -c 'wget -T 3 -S -O /dev/null --post-data="{}" http://tbclient-events:8765/tb/events 2>&1' | grep -Eq 'HTTP/[0-9.]+ 400|error: 400'; then
+    reply=$(docker exec "$proxy" sh -c 'wget -T 3 -S -O /dev/null --post-data="{}" http://tbclient-events:8765/tb/events 2>&1' 2>&1 || true)
+    if grep -Eq 'HTTP/[0-9.]+ 400|error: 400' <<<"$reply"; then
         echo 'OK: Caddy container reached collector. Invalid request rejected (400).'
-        echo 'No host port published. Public HTTPS route is not configured.'
+        echo 'Internal check only. HTTPS was not tested.'
         exit 0
     fi
     sleep 1
 done
 docker inspect -f '{{.State.Status}}' "$name"
+printf '%s\n' "$reply"
 echo 'Check failed. No Caddy changes made.'
 exit 1
