@@ -151,16 +151,19 @@ function New-BuildPack {
 Assert-DirectoryChain $localDir
 Assert-RegularFile $signer
 Assert-RegularFile "$store\private.dpapi"
+if ($PSCmdlet.ParameterSetName -eq 'Build') {
+    # This uses only the compiler output. It never opens the running game.
+    New-BuildPack
+    return
+}
 $guard=[Threading.Mutex]::new($false,'Local\TBClientModernLauncher')
 $owned=$false
 try {
     $owned=$guard.WaitOne(0)
     if (!$owned) { throw 'Close the TBClient launcher first.' }
     Assert-Idle
-    if ($PSCmdlet.ParameterSetName -eq 'Enroll') {
-        if (!$Enroll) { throw 'Specify -Enroll to register the local test client.' }
-        Register-TestClient
-    } else { New-BuildPack }
+    if (!$Enroll) { throw 'Specify -Enroll to register the local test client.' }
+    Register-TestClient
 } finally {
     if ($owned) { $guard.ReleaseMutex() }
     $guard.Dispose()
