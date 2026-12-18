@@ -103,6 +103,11 @@ function SendPending {
         }
     }
 }
+function SendPulse {
+    $json=@{pulse=$true;session=$session} | ConvertTo-Json -Compress
+    $reply=Invoke-RestMethod -Uri 'https://gc.top-boost.net/tb/events' -Method Post -Body ($utf.GetBytes($json)) -ContentType 'application/json; charset=utf-8' -Headers @{'X-TB-Token'=$token} -TimeoutSec 5 -MaximumRedirection 0 -UseBasicParsing
+    if ($reply.profile -cne $id) { throw 'Unexpected pulse reply' }
+}
 $mutex=New-Object Threading.Mutex($false,'Local\TBClientModernLauncher')
 if (!$mutex.WaitOne(0)) { throw 'TBClient launcher already running' }
 try {
@@ -139,6 +144,15 @@ try {
     }
     $share=$enabled -and !$LocalTrace -and (Test-Path $consent) -and ([IO.File]::ReadAllText($consent) -eq 'Yes')
     Write-Host "Sharing $share"
+    $presence="$homeDir\presence.txt"
+    if ($Profile -and $share) {
+        $answer=[Windows.Forms.MessageBox]::Show('Also show your online status in TOP-BOOST admin? Sends a session signal every 30 seconds while the game is open. Optional.','TBClient | Online status','YesNo','Question','Button2')
+        [IO.File]::WriteAllText($presence,[string]$answer)
+    }
+    if (!$share -and $Profile) { Remove-Item -LiteralPath $presence -ErrorAction SilentlyContinue }
+    $live=$share -and (Test-Path $presence) -and ([IO.File]::ReadAllText($presence) -eq 'Yes')
+    $nextPulse=[DateTime]::MinValue
+    Write-Host "Presence $live"
     $nickname="$homeDir\nickname.txt"
     if ($Profile) {
         Add-Type -AssemblyName Microsoft.VisualBasic
@@ -177,6 +191,10 @@ try {
         do {
             if ($share) {
                 try { SendPending } catch { Write-Warning 'Delivery pending. Will retry.' }
+                if ($live -and !$gameProcess.HasExited -and [DateTime]::UtcNow -ge $nextPulse) {
+                    $nextPulse=[DateTime]::UtcNow.AddSeconds(30)
+                    try { SendPulse } catch { Write-Warning 'Presence unavailable. Retrying later.' }
+                }
             }
         } until ($gameProcess.WaitForExit(15000))
         [IO.File]::AppendAllText($file,"$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())`texit`t`t`t`t`n")
