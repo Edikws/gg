@@ -1,5 +1,6 @@
 #Requires -Version 5.1
-# Invoked under the TBClient launcher mutex. A failure escaping this script
+# The launcher holds its mutex. Only Test-TBPack uses an isolated probe folder.
+# A failure escaping this script
 # MUST prevent launch. -CheckOnly installs a verified pack without launching.
 [CmdletBinding()]
 param([Parameter(Mandatory=$true)][string]$Game,[switch]$CheckOnly)
@@ -358,7 +359,11 @@ function Invoke-Install($pack,[byte[]]$envelope,[int]$current) {
         $ui.stop.Enabled=$false
         Show-Transfer ([regex]::Unescape('\u0423\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0430...')) $done $total
     }
-    if ((Read-Counter) -ne $current -or (Get-Process cstrike -ErrorAction SilentlyContinue)) {
+    # A publisher probe runs in its own newly created folder, never in a running installation.
+    $probe=$CheckOnly -and [IO.Path]::GetDirectoryName($root) -eq $env:LOCALAPPDATA -and
+           [IO.Path]::GetFileName($root) -cmatch '\ATBClient-Probe-[a-f0-9]{32}\z' -and
+           !(Test-LocalPath "$root\cstrike.exe")
+    if ((Read-Counter) -ne $current -or (!$probe -and (Get-Process cstrike -ErrorAction SilentlyContinue))) {
         throw 'Game or update state changed during download'
     }
 
