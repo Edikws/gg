@@ -18,6 +18,14 @@ function Find-TBCompiler {
             "$([Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))\Inno Setup 6\ISCC.exe"
             "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
             "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+            foreach ($key in @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
+                Get-ItemProperty -Path $key -Name DisplayName,InstallLocation -ErrorAction SilentlyContinue |
+                    Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.PSObject.Properties['InstallLocation'] -and
+                        $_.DisplayName -like 'Inno Setup*' -and $_.InstallLocation -match '^[A-Za-z]:\\' } |
+                    ForEach-Object { Join-Path $_.InstallLocation 'ISCC.exe' }
+            }
             Get-Command ISCC.exe -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }
         )
     }
@@ -25,16 +33,14 @@ function Find-TBCompiler {
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { continue }
         $file=Get-Item -LiteralPath $path
         if ($file.Name -ne 'ISCC.exe') { continue }
-        $compiler=Join-Path $file.DirectoryName 'ISCmplr.dll'
-        if (![IO.File]::Exists($compiler)) { continue }
-        $major=[Diagnostics.FileVersionInfo]::GetVersionInfo($compiler).FileMajorPart
-        if (!$major) { $major=$file.VersionInfo.FileMajorPart }
-        if ($major -eq 6) { return $file.FullName }
+        # Smoke.iss checks the executable compiler's own PREPROCVER before compiling.
+        return $file.FullName
     }
 }
 
 $iscc=Find-TBCompiler
 if (!$iscc) {
+    if ($IsccPath) { throw "No ISCC.exe at $IsccPath" }
     Write-Host '[SKIP] ISCC.exe for Inno Setup 6 not found. For a custom installation use -IsccPath.'
     return
 }
