@@ -8,10 +8,13 @@ echo [CHECK] Visual Studio 2022 x86 tools
 set "TBVS="
 set "FINDER=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%FINDER%" goto fallback
-for /f "usebackq delims=" %%D in (`"%FINDER%" -latest -products * -version "[17.0,18.0)" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "TBVS=%%D"
+pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer" || goto fallback
+for /f "usebackq delims=" %%D in (`.\vswhere.exe -latest -products * -version "[17.0,18.0)" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "TBVS=%%D"
+popd
 :fallback
 if not defined TBVS if defined VSINSTALLDIR set "TBVS=%VSINSTALLDIR%"
 if not defined TBVS goto missing_vs
+echo [VS] "%TBVS%"
 if not exist "%TBVS%\VC\Auxiliary\Build\vcvars32.bat" goto missing_vs
 if "%VSCMD_ARG_TGT_ARCH%"=="x86" if "%VisualStudioVersion%"=="17.0" goto check_cmake
 call "%TBVS%\VC\Auxiliary\Build\vcvars32.bat" || goto missing_vs
