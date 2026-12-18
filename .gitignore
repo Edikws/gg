@@ -1,0 +1,23 @@
+# Only explicitly tracked source and documentation belong here.
+upstream/
+gamefiles/
+addons/
+build/
+out/
+.vs/
+.env*
+*.iss
+*.exe
+*.dll
+*.asi
+*.zip
+*.7z
+*.rar
+*.log
+*.dmp
+*.mdmp
+*.pem
+*.key
+*.pfx
+backend.json
+*.local.*
