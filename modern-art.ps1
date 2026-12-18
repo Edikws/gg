@@ -1,8 +1,13 @@
 # Stage only versioned TGA textures in the local test installation.
+param([ValidateSet('256','128','512')][string]$CardWidth='256',[switch]$CardsOnly)
 $ErrorActionPreference = 'Stop'
+if (Get-Process cstrike -ErrorAction SilentlyContinue) { throw 'Close the test game before updating textures.' }
+$size = [int]$CardWidth
+$cardHeight = [Math]::Min($size,256)
 Add-Type -AssemblyName System.Drawing
 $dest = Join-Path $env:LOCALAPPDATA 'TBClient-Test-010\cstrike\resource\tbmodern1'
 [IO.Directory]::CreateDirectory($dest) | Out-Null
+if (!(Test-Path -LiteralPath "$env:LOCALAPPDATA\TBClient-Test-010\cstrike.exe")) { throw 'Missing test client.' }
 function Export-TBTexture($file,$x,$y,$width,$height,$w,$h) {
     $format = [Drawing.Imaging.PixelFormat]::Format32bppArgb
     $tile = [Drawing.Bitmap]::new($w,$h,$format)
@@ -24,7 +29,15 @@ function Export-TBTexture($file,$x,$y,$width,$height,$w,$h) {
             $ptr=[IntPtr]::Add($data.Scan0,($h-1-$row)*$data.Stride)
             [Runtime.InteropServices.Marshal]::Copy($ptr,$bytes,(18+4*$w*$row),(4*$w))
         }
-        [IO.File]::WriteAllBytes("$dest\$file.tga",$bytes)
+        $path = Join-Path $dest ($file + '.tga')
+        $tmp = "$path.new"
+        [IO.File]::WriteAllBytes($tmp,$bytes)
+        $check = [IO.File]::ReadAllBytes($tmp)
+        if ($check.Length -ne (18+4*$w*$h) -or [BitConverter]::ToUInt16($check,12) -ne $w -or [BitConverter]::ToUInt16($check,14) -ne $h) { throw "Invalid texture: $file" }
+        if (Test-Path -LiteralPath $path) {
+            [IO.File]::Replace($tmp,$path,"$path.previous")
+        } else { [IO.File]::Move($tmp,$path) }
+        Write-Host "[OK] $file.tga  ${w}x${h}  $($check.Length) bytes"
     } finally { $tile.UnlockBits($data); $tile.Dispose() }
 }
 foreach ($item in 'modern','harbor') {
@@ -35,14 +48,14 @@ foreach ($item in 'modern','harbor') {
     try {
         if ($item -eq 'modern') {
             if ($sha -ne '54c1fd49cee42c474fd882a4afec2e17424c1c6050975b65ff28fe90461e3985') { throw 'Invalid card artwork' }
-            Export-TBTexture snow 6 18 872 402 512 256
-            Export-TBTexture winter 895 18 872 402 512 256
-            Export-TBTexture industrial 6 461 872 402 512 256
-            Export-TBTexture courtyard 895 461 872 402 512 256
+            Export-TBTexture snow 6 18 872 402  $size $cardHeight
+            Export-TBTexture winter 895 18 872 402  $size $cardHeight
+            Export-TBTexture industrial 6 461 872 402  $size $cardHeight
+            Export-TBTexture courtyard 895 461 872 402  $size $cardHeight
         } else {
             if ($sha -ne 'aeca931e43dba389ee4008b44a4f68cc7dd45377470c95270c6383d7ef11f3b7') { throw 'Invalid harbor artwork' }
-            Export-TBTexture profile 995 14 560 560 128 128
-            Export-TBTexture harbor 341 358 710 318 512 256
+            if (!$CardsOnly) { Export-TBTexture profile 995 14 560 560 128 128 }
+            Export-TBTexture harbor 341 358 710 318  $size $cardHeight
         }
     } finally { $picture.Dispose(); $stream.Dispose() }
 }
