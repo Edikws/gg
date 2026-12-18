@@ -10,13 +10,8 @@ $publisher=Join-Path $env:LOCALAPPDATA 'TBClientPublisher'
 $manifest="$publisher\pack-$Revision\release.json"
 $publicXml="$publisher\tb-public.xml"
 if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) { throw 'Local signed pack not found' }
-if (Get-Process cstrike -ErrorAction SilentlyContinue) { throw 'Close cstrike first' }
-$guard=[Threading.Mutex]::new($false,'Local\TBClientModernLauncher')
-$locked=$false
 $folder=Join-Path $env:LOCALAPPDATA ("TBClient-Probe-"+[Guid]::NewGuid().ToString('N'))
 try {
-    $locked=$guard.WaitOne(0)
-    if (!$locked) { throw 'Close the launcher first.' }
     if (Test-Path -LiteralPath $folder) { throw 'Probe directory already exists' }
     $currentDir=[IO.DirectoryInfo]::new($env:LOCALAPPDATA)
     while ($null -ne $currentDir) {
@@ -59,7 +54,9 @@ try {
     if ((Test-Path -LiteralPath "$folder\.tbpack-work") -or [IO.File]::ReadAllText("$folder\tb-pack-revision.txt") -cne $rev) { throw 'Unexpected changes at second launch' }
     Write-Host "[OK] HTTPS, signature, all hashes, replacement and second check. Revision $rev."
     [IO.Directory]::Delete($folder,$true)
-} finally {
-    if ($locked) { $guard.ReleaseMutex() }
-    $guard.Dispose()
+} catch {
+    if ($_.Exception.ToString() -match '\(404\)') {
+        Write-Warning 'HTTP 404: No release available. Check Published / Paused in nDirect > TBClient.'
+    }
+    throw
 }
