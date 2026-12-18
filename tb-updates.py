@@ -354,7 +354,7 @@ class ProbeRequest {
     function file($name){return $this->fields[$name]??null;}
 }
 function request(){static $r;return $r??=new ProbeRequest;}
-function storage_path($relative){return TMPROOT.'/private';}
+function storage_path($relative){return TMPROOT.'/private'.substr($relative,strlen('app/tbpack-v1'));}
 function public_path($relative){return TMPROOT.'/public'.substr($relative,strlen('tb/releases'));}
 function expectOk($v){if(!$v)throw new RuntimeException('Unexpected check result');}
 function expectDenied($fn){
