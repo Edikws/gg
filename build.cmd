@@ -29,28 +29,43 @@ echo [CHECK] Git LFS
 git lfs version || goto missing_lfs
 echo [OK] Build tools detected.
 if /i "%~1"=="--check" exit /b 0
-echo [SOURCE] NextClient 2.6.0-preview.2
-set "REV=90b4bf76ee4ff1ea3afb2c823feb2137bd65034e"
-if exist upstream goto verify
-git clone --no-checkout --single-branch --branch 2.6.0-preview.2 https://github.com/CS-NextClient/NextClient.git upstream || exit /b 1
+if not "%~1"=="" exit /b 2
+echo [SOURCE] NextClient 2.5.0 - TBClient Modern
+set "REV=e040cc6fcfe46a78b105103d8193bcfbb092d4de"
+set "NEXTCLIENT_INSTALL_DIR="
+set "PATCH=%CD%\modern-250.patch"
+if not exist "%PATCH%" exit /b 1
+if exist upstream-250 goto verify
+git clone --config core.autocrlf=false --no-checkout --single-branch --branch 2.5.0 https://github.com/CS-NextClient/NextClient.git upstream-250 || exit /b 1
 :verify
-cd upstream || exit /b 1
+cd upstream-250 || exit /b 1
 if not exist .git exit /b 1
 set "HEADSHA="
-for /f %%a in ('git rev-parse HEAD') do set "HEADSHA=%%a"
+for /f %%a in ('git rev-parse --verify HEAD') do set "HEADSHA=%%a"
 if not "%HEADSHA%"=="%REV%" (
- echo Unexpected revision. Use a fresh working directory.
+ echo [ERROR] Unexpected upstream. Use a clean directory for 2.5.0.
  exit /b 1
 )
 git lfs install --local || exit /b 1
-git checkout --detach "%REV%" || exit /b 1
+if not exist CMakeLists.txt git checkout --detach "%REV%" || exit /b 1
 git submodule update --init --recursive || exit /b 1
 git lfs pull || exit /b 1
-call vcpkg\bootstrap-vcpkg.bat -disableMetrics || exit /b 1
-cmake --preset vs2022 || exit /b 1
-cmake --build --preset vs2022-release --target BUILD_ALL || exit /b 1
-echo NextClient reference build complete.
+git apply --reverse --check --index "%PATCH%" 2>nul && goto configured
+git apply --check --index "%PATCH%" || goto dirty
+git apply --index "%PATCH%" || exit /b 1
+:configured
+echo [OK] Modern R3.2 patch on %REV%
+if not exist vcpkg\vcpkg.exe call vcpkg\bootstrap-vcpkg.bat -disableMetrics || exit /b 1
+cmake --preset vs2022 -DNEXTCLIENT_INSTALL_DIR:PATH= || exit /b 1
+cmake --build --preset vs2022-release --target gameui || exit /b 1
+set "DLL=%CD%\out\bin\Release\cstrike\cl_dlls\GameUI.dll"
+powershell.exe -NoProfile -Command "$bytes=[IO.File]::ReadAllBytes($env:DLL); if (![Text.Encoding]::Unicode.GetString($bytes).Contains('2.5.0  /  MODERN R3.2')) { exit 1 }; Write-Host ('[OK] GameUI 2.5.0 SHA256 '+(Get-FileHash -LiteralPath $env:DLL).Hash)" || exit /b 1
+echo [OK] Menu ready. No game files installed.
 exit /b 0
+
+:dirty
+echo [ERROR] Source is modified or has a different patch. Move upstream-250 aside and rebuild.
+exit /b 1
 
 :missing_git
 echo [ERROR] Git not found. Install Git for Windows and reopen PowerShell.

@@ -1,66 +1,15 @@
-# TBClient · 0.1.0-dev
+# TBClient · NextClient 2.5.0 · Modern R3.2
 
-Графический лаунчер для Windows с подписанными обновлениями, игровым интерфейсом и разделом TBClient в панели nDirect. Лаунчер работает на .NET Framework 4.8. В папке с установленной игрой он проверяет выпуск, при необходимости обновляет файлы и запускает cstrike.exe. При запуске игроку не нужны консоль, Git или PowerShell.
+Тестовая ветка `tbclient-2.5.0`. Используй отдельную папку проекта. Здесь не нужны скрипты от 2.6.0 из main.
 
-## Лаунчер для Windows
+## Сборка GameUI
 
-Открой Windows PowerShell 5.1 в каталоге проекта. Для сборки лаунчера используется штатный компилятор .NET Framework.
+В Windows PowerShell 5.1 на ПК с Visual Studio 2022, C++ Win32, Windows SDK, CMake 3.21+, Git и Git LFS выполни
 
-~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build-TBLauncher.ps1
-~~~
-
-Готовый файл находится в out\TBClient.exe. Для сборки со своей иллюстрацией добавь параметр -Artwork с путём к JPEG или PNG. Стандартный рисунок порта и значок TB встроены в программу.
-
-### Запуск с рабочего стола
-
-Для тестовой копии с уже настроенными обновлениями выполни в папке проекта
-
-~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build-TBLauncher.ps1 -DesktopShortcut
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-TBLauncher.ps1 -PathsOnly
-~~~
-
-Первая команда пересоберёт лаунчер и создаст ярлык **TBClient - Play**. Он открывает out\TBClient.exe с явным параметром --game для %LOCALAPPDATA%\TBClient-Test-010. Папку проекта оставь на месте. Ярлык использует новую версию после каждой сборки. Отдельный EXE на рабочем столе и чужие ярлыки команда не заменяет. Вторая команда проверяет выбор каталога на временных файлах без сети и запуска игры.
-
-Начиная с лаунчера 0.1.1 отдельная копия TBClient.exe на рабочем столе Windows тоже может открыть подготовленную TBClient-Test-010. Вложенные папки рабочего стола в этот режим не входят. Для игроков можно добавить строку #define TBPackDesktopIcon 1 перед включением TBPack.iss в Inno Setup. Этот ярлык открывает установленный лаунчер в папке игры. Параметр TBPackNoIcons отключает создание всех ярлыков из TBPack.iss.
-
-### Команды лаунчера
-
-| Действие | Команда из каталога проекта |
-| --- | --- |
-| Проверить и установить обновления без старта игры | .\out\TBClient.exe --check |
-| Изменить ник и настройки статистики | .\out\TBClient.exe --profile |
-| Открыть игру | .\out\TBClient.exe |
-| Указать другую подготовленную копию | .\out\TBClient.exe --game "D:\Games\TBClient" |
-
-Параметр --game имеет приоритет. По умолчанию установленный лаунчер ищет игру рядом с собой. Сборка из out в каталоге проекта открывает %LOCALAPPDATA%\TBClient-Test-010. Автоматический переход к тестовой копии отключается, если рядом с EXE есть хотя бы один из элементов cstrike.exe, cstrike, tb-public.xml, tb-pack-revision.txt или .tbpack-work. Ключ издателя tb-public.xml и счётчик tb-pack-revision.txt должны находиться в папке игры. При ошибке не сбрасывай счётчик и не копируй ключ на рабочий стол.
-
-Профиль Windows и выбор пользователя о передаче данных совместимы с TBClient.cmd. Передача статистики требует отдельного разрешения пользователя и наличия tb-collector.enabled. При включённой статистике процесс TBClient.exe продолжает обслуживать сессию без окна до выхода из игры.
-
-- [Настроить обновления, выпустить пакет и проверить установку](TB-UPDATES.md)
-- [Настроить раздел TBClient в nDirect](TB-NDIRECT.md)
-
-Базовый проект использует [NextClient 2.6.0-preview.2](https://github.com/CS-NextClient/NextClient/tree/90b4bf76ee4ff1ea3afb2c823feb2137bd65034e) для GoldSrc build 8684. Игровые файлы и ключи издателя поставляются отдельно. Авторизация самой игры остаётся штатной.
-
-## Посмотреть ранний макет меню
-
-Откройте **menu.html** из локальной копии в браузере. Во вкладках «Интернет», «ГеймМеню» и «Избранное» отображаются вымышленные серверы. При фильтрации сохраняется порядок выдачи. В разделе «Прицел» можно менять цвет и длину линий. Настройки действуют до перезагрузки страницы.
-
-Проверка логики без дополнительных пакетов выполняется командой `node test.cjs` (Node.js 18+).
-
-## Собрать базовую версию под Windows x86
-
-Нужны Visual Studio 2022 с MSVC для x86 и Windows SDK, Git с Git LFS, CMake 3.21+ и интернет. В x86 Native Tools Command Prompt for VS 2022 выполните в рабочей папке:
-
-```bat
-git clone https://github.com/Edikws/gg.git TBClient
-cd TBClient
-build.cmd
+```powershell
+cd "$env:USERPROFILE\Desktop"
+git clone --single-branch -b tbclient-2.5.0 https://github.com/Edikws/gg.git TBClient-250
+if ($LASTEXITCODE -eq 0) { cd .\TBClient-250; .\build.cmd }
 ```
 
-Скрипт загружает исходники в upstream, сверяет коммит, получает подмодули и данные LFS, подготавливает vcpkg и собирает Win32 Release. Используйте отдельную чистую папку вне Steam. При повторном запуске локальные правки в upstream могут повлиять на сборку. [Инструкция разработчиков](https://github.com/CS-NextClient/NextClient/blob/90b4bf76ee4ff1ea3afb2c823feb2137bd65034e/docs/building.ru.md).
-
-## Разделение сборок
-
-build.cmd собирает исходные игровые модули. Build-TBLauncher.ps1 собирает отдельный Windows-лаунчер. Обновление GameUI не меняет сам TBClient.exe. Для выпуска новой версии лаунчера собери его и включи в следующий установщик.
+`build.cmd` получает [исходники 2.5.0](https://github.com/CS-NextClient/NextClient/tree/e040cc6fcfe46a78b105103d8193bcfbb092d4de), сверяет коммит, применяет `modern-250.patch` и собирает цель `gameui` с её зависимостями. Сборка ничего не устанавливает в игру. Результат находится в `upstream-250\out\bin\Release\cstrike\cl_dlls\GameUI.dll`. При повторном запуске скрипт проверяет, что патч применён. При изменении самого патча сохрани все правки в upstream-250, переименуй эту папку и повтори сборку.
