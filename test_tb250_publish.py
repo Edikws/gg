@@ -1,0 +1,147 @@
+"""Local tests use a temporary publisher, a temporary webroot and no Docker or network."""
+import base64
+import contextlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('feed', Path(__file__).with_name('tb250-publish.py'))
+feed = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(feed)
+
+
+def b64(data):
+    return base64.b64encode(data).decode()
+
+
+class FeedTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.key = Path(cls.tmp.name) / 'test.pem'
+        subprocess.run(['openssl', 'genpkey', '-quiet', '-algorithm', 'RSA', '-pkeyopt',
+                        'rsa_keygen_bits:3072', '-out', cls.key], check=True)
+        modulus = subprocess.check_output(['openssl', 'rsa', '-in', cls.key, '-modulus', '-noout'])
+        n = bytes.fromhex(modulus.decode().split('=')[1])
+        cls.xml = (f'<RSAKeyValue><Modulus>{b64(n)}</Modulus>'
+                   '<Exponent>AQAB</Exponent></RSAKeyValue>').encode()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.state = self.root / 'private'
+        self.dst = self.root / 'public/tb/releases-250'
+        self.live = self.dst / 'release.json'
+        self.original = self.root / 'public/tb/releases/release.json'
+        self.original.parent.mkdir(parents=True)
+        self.original.write_bytes(b'untouched')
+        pin = self.root / feed.PIN
+        pin.parent.mkdir(parents=True)
+        pin.write_bytes(self.xml)
+        self.pack = self.root / 'pack-1'
+        self.data = b'MZ-test-blob'
+        self.sha = feed.digest(self.data)
+        self.blob = self.pack / 'files' / (self.sha + '.bin')
+        self.blob.parent.mkdir(parents=True)
+        self.blob.write_bytes(self.data)
+        self.entry = dict(path=feed.GAMEUI, size=len(self.data), sha256=self.sha)
+        self.raw = self.sign()
+
+    def tearDown(self):
+        self.assertEqual(self.original.read_bytes(), b'untouched')
+
+    def sign(self, **changes):
+        doc = dict(channel='TBClient-Windows-250-v1', revision=1, notes='Меню', files=[self.entry])
+        doc.update(changes)
+        payload = json.dumps(doc).encode()
+        sig = subprocess.check_output(['openssl', 'dgst', '-sha256', '-sign', self.key], input=payload)
+        raw = json.dumps(dict(payload=b64(payload), signature=b64(sig))).encode()
+        (self.pack / 'release.json').write_bytes(raw)
+        return raw
+
+    def publish(self, write=True):
+        with contextlib.redirect_stdout(io.StringIO()):
+            feed.release(self.root, self.pack, feed.digest(self.xml), write, self.state)
+
+    def test_check_publish_monotonic_and_reuse(self):
+        self.publish(False)
+        self.assertFalse(self.dst.exists())
+        self.assertFalse(self.state.exists())
+        self.publish()
+        self.assertEqual(self.live.read_bytes(), self.raw)
+        dst = self.dst / 'files' / self.blob.name
+        self.assertEqual(dst.read_bytes(), self.data)
+        inode = dst.stat().st_ino
+        with self.assertRaises(ValueError):
+            self.publish()
+        newer = self.sign(revision=2)
+        self.publish()
+        self.assertEqual(dst.stat().st_ino, inode)
+        self.assertEqual(self.live.read_bytes(), newer)
+        self.live.unlink()
+        self.sign(revision=1)
+        with self.assertRaises(ValueError):
+            self.publish()
+
+    def test_recovery_after_interrupted_switch(self):
+        self.publish()
+        newer = self.sign(revision=2)
+        switch = feed.os.replace
+
+        def fail_switch(src, path):
+            if path == self.live:
+                raise OSError('interrupted')
+            switch(src, path)
+
+        with patch.object(feed.os, 'replace', side_effect=fail_switch), self.assertRaises(OSError):
+            self.publish()
+        self.assertEqual(self.live.read_bytes(), self.raw)
+        self.sign(revision=2, notes='changed')
+        with self.assertRaises(ValueError):
+            self.publish()
+        (self.pack / 'release.json').write_bytes(newer)
+        self.publish()
+        self.assertEqual(self.live.read_bytes(), newer)
+
+    def test_signed_but_wrong(self):
+        for changes in [dict(channel='TBClient-Windows-v1'), dict(revision=True), dict(revision=0),
+                        dict(files=[self.entry] * 2), dict(files=[dict(self.entry, path='cstrike.exe')]),
+                        dict(files=[dict(self.entry, sha256='../wrong')]), dict(extra='x')]:
+            with self.subTest(changes=changes):
+                self.sign(**changes)
+                with self.assertRaises(ValueError):
+                    self.publish()
+        self.assertFalse(self.dst.exists())
+
+    def test_signature_duplicate_pin_and_corruption(self):
+        env = json.loads(self.raw)
+        env['signature'] = b64(bytes(384))
+        for raw in [json.dumps(env).encode(), b'{"payload": "duplicate",' + self.raw[1:]]:
+            (self.pack / 'release.json').write_bytes(raw)
+            with self.assertRaises(ValueError):
+                self.publish()
+        (self.pack / 'release.json').write_bytes(self.raw)
+        self.blob.write_bytes(b'invalid')
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.blob.write_bytes(self.data)
+        (self.root / feed.PIN).write_bytes(self.xml.replace(b'AQAB', b'AQAA'))
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assertFalse(self.dst.exists())
+
+    def test_symlink_into_old_feed(self):
+        self.dst.symlink_to(self.original.parent, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            self.publish()
+
+
+if __name__ == '__main__':
+    unittest.main()

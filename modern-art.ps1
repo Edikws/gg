@@ -1,13 +1,20 @@
 # Stage only versioned TGA textures in the local test installation.
-param([ValidateSet('256','128','512')][string]$CardWidth='256',[switch]$CardsOnly)
+param([Parameter(Mandatory=$true)][string]$Stage,[ValidateSet('256','128','512')][string]$CardWidth='256',[switch]$CardsOnly)
 $ErrorActionPreference = 'Stop'
+# Only a fresh staging directory created by Install-TB250.ps1 is allowed.
+if ([IO.Path]::GetDirectoryName($Stage) -ne [Environment]::GetFolderPath('LocalApplicationData') -or
+    [IO.Path]::GetFileName($Stage) -cnotmatch '\Atb250-[a-f0-9]{32}\z' -or
+    ![IO.File]::Exists("$Stage\cstrike.exe") -or
+    [IO.File]::ReadAllText("$Stage\tb-base-250.txt") -cne 'TBClient-Windows-250-v1') {
+    throw 'Use Install-TB250.ps1 for a fresh test installation.'
+}
 if (Get-Process cstrike -ErrorAction SilentlyContinue) { throw 'Close the test game before updating textures.' }
 $size = [int]$CardWidth
 $cardHeight = [Math]::Min($size,256)
 Add-Type -AssemblyName System.Drawing
-$dest = Join-Path $env:LOCALAPPDATA 'TBClient-Test-010\cstrike\resource\tbmodern1'
+$dest = Join-Path $Stage 'cstrike\resource\tbmodern1'
 [IO.Directory]::CreateDirectory($dest) | Out-Null
-if (!(Test-Path -LiteralPath "$env:LOCALAPPDATA\TBClient-Test-010\cstrike.exe")) { throw 'Missing test client.' }
+if (!(Test-Path -LiteralPath "$Stage\cstrike.exe")) { throw 'Missing test client.' }
 function Export-TBTexture($file,$x,$y,$width,$height,$w,$h) {
     $format = [Drawing.Imaging.PixelFormat]::Format32bppArgb
     $tile = [Drawing.Bitmap]::new($w,$h,$format)

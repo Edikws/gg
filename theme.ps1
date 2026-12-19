@@ -1,6 +1,14 @@
+param([Parameter(Mandatory=$true)][string]$Stage)
 # Windows PowerShell 5.1. Create a selectable VGUI theme in the test copy only.
 $ErrorActionPreference = 'Stop'
-$root = Join-Path $env:LOCALAPPDATA 'TBClient-Test-010'
+# Only a fresh staging directory created by Install-TB250.ps1 is allowed.
+if ([IO.Path]::GetDirectoryName($Stage) -ne [Environment]::GetFolderPath('LocalApplicationData') -or
+    [IO.Path]::GetFileName($Stage) -cnotmatch '\Atb250-[a-f0-9]{32}\z' -or
+    ![IO.File]::Exists("$Stage\cstrike.exe") -or
+    [IO.File]::ReadAllText("$Stage\tb-base-250.txt") -cne 'TBClient-Windows-250-v1') {
+    throw 'Use Install-TB250.ps1 for a fresh test installation.'
+}
+$root = $Stage
 $folder = Join-Path $root 'cstrike\resource\schemes'
 $base = Join-Path $folder 'TrackerScheme_ClassicPlus.res'
 $target = Join-Path $folder 'TrackerScheme_TopBoost.res'
@@ -40,4 +48,8 @@ if (Test-Path -LiteralPath $target) {
     } finally { $stream.Dispose() }
 }
 if ([IO.File]::ReadAllText($target,$encoding) -cne $source) { throw 'Theme verification failed.' }
-Write-Host '[OK] Top Boost theme installed. Select Top Boost in Color Scheme, apply and restart.'
+# Set a copy of the palette as the default without touching the source game.
+$active=Join-Path $Stage 'cstrike\resource\TrackerScheme.res'
+[IO.File]::SetAttributes($active,[IO.FileAttributes]::Normal)
+[IO.File]::Copy($target,$active,$true)
+Write-Host '[OK] Top Boost theme ready.'

@@ -77,9 +77,10 @@ function Invoke-TBSmokeProcess([string]$Program,[string]$Arguments) {
 }
 function Assert-TBPayload([string]$RevisionHash) {
     Assert-TBDirectory $payload
-    if ([IO.Directory]::GetFileSystemEntries($payload).Length -ne 3) { throw 'Unexpected install contents' }
+    if ([IO.Directory]::GetFileSystemEntries($payload).Length -ne 4) { throw 'Unexpected install contents' }
     if ((Get-TBFileHash "$payload\TBClient.exe") -ne $exeHash) { throw 'Launcher SHA-256 mismatch' }
     if ((Get-TBFileHash "$payload\tb-public.xml") -ne $keyHash) { throw 'Public key SHA-256 mismatch' }
+    if ([IO.File]::ReadAllText("$payload\tb-base-250.txt").Trim() -cne 'TBClient-Windows-250-v1') { throw 'Base marker mismatch' }
     if ((Get-TBFileHash $counter) -ne $RevisionHash) { throw 'Revision marker mismatch' }
 }
 
@@ -94,7 +95,7 @@ if ($include -notmatch '(?im)^\s*#ifndef\s+TBPackNoIcons\s*$' -or
     throw 'Use the launcher version of TBPack.iss with the TBPackNoIcons guard.'
 }
 $pin="$base\TBClientPublisher\tb-public.xml"
-$exeHash=Get-TBFileHash "$PSScriptRoot\out\TBClient.exe"
+$exeHash=Get-TBFileHash "$PSScriptRoot\out-250\TBClient.exe"
 $keyHash=Get-TBFileHash $pin
 if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($pin)) -cnotmatch '\A<RSAKeyValue><Modulus>[A-Za-z0-9+/]{512}</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>\z') {
     throw 'Expected the publisher public XML only.'
@@ -130,7 +131,7 @@ try {
 
     # Delete only the four verified files. Never recurse into unknown content.
     if ((Get-TBFileHash $setup) -ne $setupHash) { throw 'Test installer changed.' }
-    foreach ($path in @("$payload\TBClient.exe","$payload\tb-public.xml",$counter,$setup)) {
+    foreach ($path in @("$payload\TBClient.exe","$payload\tb-public.xml","$payload\tb-base-250.txt",$counter,$setup)) {
         [IO.File]::Delete($path)
     }
     [IO.Directory]::Delete($payload,$false)

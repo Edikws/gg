@@ -10,6 +10,7 @@
   #error Missing test ID. Run Test-TBInstaller.ps1
 #endif
 #define TBPackNoIcons 1
+#define TBPackBase250 1
 
 [Setup]
 AppName=TBClient Launcher Test

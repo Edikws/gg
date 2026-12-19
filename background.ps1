@@ -1,29 +1,21 @@
 # Windows PowerShell 5.1. Use a separate layout in cstrike, never edit valve.
-param([switch]$Undo)
+param([Parameter(Mandatory=$true)][string]$Stage)
 $ErrorActionPreference = 'Stop'
-$root = Join-Path $env:LOCALAPPDATA 'TBClient-Test-010'
+# Only a fresh staging directory created by Install-TB250.ps1 is allowed.
+if ([IO.Path]::GetDirectoryName($Stage) -ne [Environment]::GetFolderPath('LocalApplicationData') -or
+    [IO.Path]::GetFileName($Stage) -cnotmatch '\Atb250-[a-f0-9]{32}\z' -or
+    ![IO.File]::Exists("$Stage\cstrike.exe") -or
+    [IO.File]::ReadAllText("$Stage\tb-base-250.txt") -cne 'TBClient-Windows-250-v1') {
+    throw 'Use Install-TB250.ps1 for a fresh test installation.'
+}
+$root = $Stage
 if (!(Test-Path -LiteralPath "$root\cstrike.exe")) { throw "Missing test client: $root" }
 if (Get-Process cstrike -ErrorAction SilentlyContinue) { throw 'Close cstrike.exe first.' }
 $layout = Join-Path $root 'cstrike\resource\BackgroundLayout.txt'
 $dir = Join-Path $root 'cstrike\resource\tbharbor01'
-$backup = Join-Path $dir 'before.txt'
 $stamp = Join-Path $dir 'installed.txt'
-if (Test-Path -LiteralPath $dir) {
-    if (!(Test-Path -LiteralPath $stamp)) { throw "Unrecognized folder or interrupted install: $dir" }
-    if (!(Test-Path -LiteralPath $layout) -or ((Get-FileHash -LiteralPath $layout).Hash -ne (Get-FileHash -LiteralPath $stamp).Hash)) {
-        throw 'Layout was changed outside this installer. No files changed.'
-    }
-    if (!$Undo) { Write-Host '[OK] Harbor already installed.'; return }
-    if (Test-Path -LiteralPath $backup) {
-        Copy-Item -LiteralPath $backup -Destination $layout -Force
-    } else {
-        Remove-Item -LiteralPath $layout
-    }
-    Rename-Item -LiteralPath $dir -NewName ('tbharbor-backup-' + [guid]::NewGuid().ToString('N'))
-    Write-Host '[OK] Previous background restored.'
-    return
-}
-if ($Undo) { throw 'No Harbor installation to undo.' }
+if (Test-Path -LiteralPath $dir) { throw 'Expected a clean 2.5.0 source.' }
+if (Test-Path -LiteralPath $layout) { [IO.File]::SetAttributes($layout,[IO.FileAttributes]::Normal) }
 Add-Type -AssemblyName System.Drawing
 $bytes = [Convert]::FromBase64String([IO.File]::ReadAllText("$PSScriptRoot\art\harbor.jpg.b64"))
 $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','')
@@ -31,8 +23,8 @@ if ($hash -ne 'aeca931e43dba389ee4008b44a4f68cc7dd45377470c95270c6383d7ef11f3b7'
 $stream = [IO.MemoryStream]::new($bytes)
 $image = [Drawing.Bitmap]::new($stream)
 if ($image.Width -ne 1672 -or $image.Height -ne 941) {throw 'Unexpected artwork size.'}
-$stage = "$dir-" + [guid]::NewGuid().ToString('N')
-New-Item -ItemType Directory -Path $stage | Out-Null
+$tiles = "$dir-" + [guid]::NewGuid().ToString('N')
+New-Item -ItemType Directory -Path $tiles | Out-Null
 $lines = @('resolution 1672 941')
 $format = [Drawing.Imaging.PixelFormat]::Format32bppArgb
 $tile = [Drawing.Bitmap]::new(256,256,$format)
@@ -55,15 +47,14 @@ try {
                 }
             } finally { $tile.UnlockBits($data) }
             $file = "h$($x)_$($y).tga"
-            [IO.File]::WriteAllBytes("$stage\$file",$out)
+            [IO.File]::WriteAllBytes("$tiles\$file",$out)
             $lines += "resource/tbharbor01/$file scaled $x $y"
         }
     }
 } finally { $g.Dispose(); $tile.Dispose(); $image.Dispose(); $stream.Dispose() }
 if ($lines.Count -ne 29) { throw 'Incomplete tile set.' }
-if (Test-Path -LiteralPath $layout) {Copy-Item -LiteralPath $layout -Destination "$stage\before.txt"}
-[IO.File]::WriteAllLines("$stage\installed.txt",[string[]]$lines,[Text.Encoding]::ASCII)
-[IO.Directory]::Move($stage,$dir)
+[IO.File]::WriteAllLines("$tiles\installed.txt",[string[]]$lines,[Text.Encoding]::ASCII)
+[IO.Directory]::Move($tiles,$dir)
 Copy-Item -LiteralPath $stamp -Destination $layout -Force
 if ((Get-FileHash -LiteralPath $layout).Hash -ne (Get-FileHash -LiteralPath $stamp).Hash) {throw 'Layout verification failed.'}
 Write-Host '[OK] Harbor installed. 28 tiles ready.'

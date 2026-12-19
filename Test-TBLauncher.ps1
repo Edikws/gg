@@ -1,15 +1,24 @@
 #requires -Version 5.1
-# Exercise the compiled GUI executable against the same public feed as players.
-# The only files changed are in an isolated per-run folder. No gameplay / consent / stats.
-[CmdletBinding()]
-param([ValidateRange(1,2147483647)][int]$Revision=1, [switch]$PathsOnly)
+# Test the actual 2.5.0 launcher, using only an isolated per-run folder.
+# -PathsOnly and -LocalOnly never contact the server. No game is started.
+[CmdletBinding(DefaultParameterSetName='Published')]
+param(
+    [Parameter(ParameterSetName='Published')]
+    [Parameter(ParameterSetName='Local')]
+    [ValidateRange(1,2147483647)][int]$Revision=1,
+    [Parameter(Mandatory=$true,ParameterSetName='Paths')][switch]$PathsOnly,
+    [Parameter(Mandatory=$true,ParameterSetName='Local')][switch]$LocalOnly,
+    [Parameter(Mandatory=$true,ParameterSetName='Missing')][switch]$ExpectNoRelease
+)
 Set-StrictMode -Version 2
 $ErrorActionPreference='Stop'
-$exe=Join-Path $PSScriptRoot 'out\TBClient.exe'
+$exe=Join-Path $PSScriptRoot 'out-250\TBClient.exe'
 $base=[Environment]::GetFolderPath('LocalApplicationData')
 $key="$base\TBClientPublisher\tb-public.xml"
-$json="$base\TBClientPublisher\pack-$Revision\release.json"
-$stage="$base\TBLauncher-Test-$([guid]::NewGuid().ToString('N'))"
+$json="$base\TBClientPublisher\250\pack-$Revision\release.json"
+$stage="$base\TBLauncher-Test-250-$([guid]::NewGuid().ToString('N'))"
+$channel='TBClient-Windows-250-v1'
+$baseFile="$stage\tb-base-250.txt"
 $marker="$stage\tb-pack-revision.txt"
 $target="$stage\cstrike\cl_dlls\GameUI.dll"
 $pin="$stage\tb-public.xml"
@@ -30,12 +39,12 @@ function Invoke-TestGui {
 }
 function Test-DefaultGame {
     # Exercise only the path resolver. Never start an executable from this fixture.
-    $type=[Reflection.Assembly]::Load($bin).GetType('TBClientLauncher.Options',$true)
+    $type=$launcherAssembly.GetType('TBClientLauncher.Options',$true)
     $method=$type.GetMethod('DefaultGame',[Reflection.BindingFlags]'NonPublic,Static')
     if (!$method) { throw 'Rebuild TBClient.exe to test DefaultGame.' }
     $desktop="$stage\Desktop"
     $testLocal="$stage\Local"
-    $copy="$testLocal\TBClient-Test-010"
+    $copy="$testLocal\TBClient-Test-250"
     foreach ($d in @("$desktop\Sub","$stage\Other",$copy)) { [void][IO.Directory]::CreateDirectory($d) }
     [IO.File]::Copy($key,"$copy\tb-public.xml")
     function Assert-DefaultGame([string]$launcher,[string]$expected) {
@@ -43,6 +52,7 @@ function Test-DefaultGame {
         if ($actual -cne $expected) { throw "Unexpected game directory: $actual (expected $expected)" }
     }
     Assert-DefaultGame $desktop $desktop
+    [IO.File]::WriteAllText("$copy\tb-base-250.txt",$channel)
     [void][IO.Directory]::CreateDirectory("$copy\.tbpack-work")
     [IO.File]::WriteAllText("$copy\.tbpack-work\pending",'')
     Assert-DefaultGame $desktop $copy
@@ -53,7 +63,7 @@ function Test-DefaultGame {
     [IO.File]::WriteAllText("$copy\tb-pack-revision.txt",'0')
     Assert-DefaultGame $desktop $copy
     foreach ($d in @("$desktop\Sub","$stage\Other")) { Assert-DefaultGame $d $d }
-    $outDir="$stage\Other\out"
+    $outDir="$stage\Other\out-250"
     [void][IO.Directory]::CreateDirectory($outDir)
     Assert-DefaultGame $outDir $outDir
     [IO.File]::WriteAllText("$stage\Other\Build-TBLauncher.ps1",'')
@@ -63,33 +73,74 @@ function Test-DefaultGame {
     [IO.Directory]::Delete("$outDir\.tbpack-work")
     [IO.Directory]::Delete($outDir)
     [IO.File]::Delete("$stage\Other\Build-TBLauncher.ps1")
-    foreach ($name in @('cstrike.exe','cstrike','tb-public.xml','tb-pack-revision.txt','.tbpack-work')) {
+    foreach ($name in @('cstrike.exe','cstrike','tb-public.xml','tb-pack-revision.txt','.tbpack-work','tb-base-250.txt')) {
         $path="$desktop\$name"
         $folder=$name -in @('cstrike','.tbpack-work')
         if ($folder) { [void][IO.Directory]::CreateDirectory($path) } else { [IO.File]::WriteAllText($path,'') }
         Assert-DefaultGame $desktop $desktop
         if ($folder) { [IO.Directory]::Delete($path) } else { [IO.File]::Delete($path) }
     }
+    [IO.File]::Delete("$copy\tb-base-250.txt")
+    Assert-DefaultGame $desktop $desktop
     [IO.File]::Delete("$copy\tb-public.xml")
     Assert-DefaultGame $desktop $desktop
     foreach ($name in @('cstrike.exe','tb-pack-revision.txt')) { [IO.File]::Delete("$copy\$name") }
     foreach ($d in @("$desktop\Sub",$desktop,"$stage\Other",$copy,$testLocal)) { [IO.Directory]::Delete($d) }
-    Write-Host '[OK] Desktop, missing files, recovery, other folders and all five local markers.'
+    Write-Host '[OK] Desktop, 2.5.0 output, recovery, other folders and local markers.'
+}
+function New-TestTrust {
+    $type=$launcherAssembly.GetType('TBClientLauncher.PackTrust',$true)
+    $constructor=$type.GetConstructor([Reflection.BindingFlags]'NonPublic,Instance',$null,[Type[]]@([string]),$null)
+    if (!$constructor) { throw 'Missing PackTrust constructor. Rebuild the 2.5.0 launcher.' }
+    return $constructor.Invoke([object[]]@($stage))
+}
+function Assert-RejectedBase {
+    try { [void](New-TestTrust) }
+    catch {
+        if ($_.Exception.GetBaseException() -is [IO.InvalidDataException]) { return }
+        throw
+    }
+    throw 'Launcher accepted an incorrect or missing 2.5.0 marker.'
+}
+function Remove-TestRoot {
+    Assert-Path $stage
+    foreach ($f in @($pin,$marker,$baseFile)) { [IO.File]::Delete($f) }
+    [IO.Directory]::Delete($stage,$false)
 }
 foreach ($f in @($exe,$key)) { Assert-Path $f }
 $bin=[IO.File]::ReadAllBytes($exe)
+$launcherAssembly=[Reflection.Assembly]::Load($bin)
 $pe=[BitConverter]::ToInt32($bin,60)
 if ([BitConverter]::ToUInt16($bin,$pe+24+68) -ne 2) { throw 'Not a Windows GUI executable' }
 if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($key)) -cnotmatch '\A<RSAKeyValue><Modulus>[a-zA-Z0-9+/]{512}</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>\z') {
     throw 'Expected a public-only key'
 }
-if ($PathsOnly) {
-    New-Item -Path $stage -ItemType Directory | Out-Null
-    Test-DefaultGame
-    [IO.Directory]::Delete($stage,$false)
+New-Item -Path $stage -ItemType Directory | Out-Null
+Write-Host "Test folder: $stage"
+Test-DefaultGame
+[IO.File]::Copy($key,$pin)
+[IO.File]::WriteAllText($marker,'0')
+Assert-RejectedBase
+[IO.File]::WriteAllText($baseFile,'wrong-channel')
+Assert-RejectedBase
+[IO.File]::WriteAllText($baseFile,$channel)
+$trust=New-TestTrust
+Write-Host '[OK] Missing and incorrect 2.5.0 markers rejected.'
+if ($PathsOnly) { Remove-TestRoot; return }
+if ($ExpectNoRelease) {
+    if ((Invoke-TestGui) -ne 3 -or [IO.File]::ReadAllText($marker) -ne '0' -or
+        (Test-Path -LiteralPath "$stage\.tbpack-work") -or (Test-Path -LiteralPath $target)) {
+        throw 'Expected only a missing 2.5.0 manifest (HTTP 404). Check the published feed.'
+    }
+    Remove-TestRoot
+    Write-Host '[OK] Missing release returned exit 3 with no local changes.'
     return
 }
 Assert-Path $json
+$read=$trust.GetType().GetMethod('Read',[Reflection.BindingFlags]'NonPublic,Instance')
+$arguments=[object[]]::new(1)
+$arguments[0]=[IO.File]::ReadAllBytes($json)
+[void]$read.Invoke($trust,$arguments)
 $envData=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($json))
 $bytes=[Convert]::FromBase64String($envData.payload)
 $csp=[Security.Cryptography.CspParameters]::new(24)
@@ -101,14 +152,19 @@ try {
     if (!$rsa.VerifyData($bytes,'SHA256',[Convert]::FromBase64String($envData.signature))) { throw 'Bad local signature' }
 } finally { $rsa.Dispose() }
 $pack=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($bytes))
-if ($pack.channel -cne 'TBClient-Windows-v1' -or $pack.revision -ne $Revision) { throw 'Incorrect local revision' }
-Write-Host "[OK] Windows GUI, local signature and revision $Revision."
-New-Item -Path $stage -ItemType Directory | Out-Null
-Write-Host "Test folder: $stage"
-Test-DefaultGame
+if ($pack.channel -cne $channel -or $pack.revision -ne $Revision -or
+    $pack.files.Count -ne 1 -or $pack.files[0].path -cne 'cstrike/cl_dlls/GameUI.dll') {
+    throw 'Incorrect local 2.5.0 release'
+}
+$blob=Join-Path ([IO.Path]::GetDirectoryName($json)) ('files\'+$pack.files[0].sha256+'.bin')
+Assert-Path $blob
+if ([IO.FileInfo]::new($blob).Length -ne $pack.files[0].size -or
+    (Get-FileHash -LiteralPath $blob -Algorithm SHA256).Hash -ne $pack.files[0].sha256) {
+    throw 'Incorrect local package hash or size'
+}
+Write-Host "[OK] Windows GUI, compiled 2.5.0 verifier, local signature, size and hash. Revision $Revision."
+if ($LocalOnly) { Remove-TestRoot; return }
 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-[IO.File]::Copy($key,$pin)
-[IO.File]::WriteAllText($marker,'0')
 [IO.File]::WriteAllText($target,'placeholder')
 foreach ($round in @(1,2)) {
     $code=Invoke-TestGui
@@ -134,6 +190,5 @@ if ((Invoke-TestGui) -ne 1 -or [IO.File]::ReadAllText($marker) -ne 'invalid') { 
 Write-Host '[OK] Broken revision was rejected. No game was started.'
 Assert-Path $stage
 foreach ($file in $pack.files) { [IO.File]::Delete([IO.Path]::GetFullPath((Join-Path $stage $file.path))) }
-foreach ($f in @($pin,$marker)) { [IO.File]::Delete($f) }
 Get-ChildItem -LiteralPath $stage -Directory -Recurse | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { [IO.Directory]::Delete($_.FullName,$false) }
-[IO.Directory]::Delete($stage,$false)
+Remove-TestRoot

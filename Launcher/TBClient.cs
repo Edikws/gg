@@ -6,12 +6,12 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("TBClient")]
-[assembly: AssemblyDescription("TBClient • TOP-BOOST.NET")]
+[assembly: AssemblyTitle("TBClient 2.5.0")]
+[assembly: AssemblyDescription("TBClient 2.5.0 • TOP-BOOST.NET")]
 [assembly: AssemblyCompany("TOP-BOOST.NET")]
-[assembly: AssemblyProduct("TBClient")]
-[assembly: AssemblyVersion("0.1.1.0")]
-[assembly: AssemblyFileVersion("0.1.1.0")]
+[assembly: AssemblyProduct("TBClient 2.5.0")]
+[assembly: AssemblyVersion("0.1.2.0")]
+[assembly: AssemblyFileVersion("0.1.2.0")]
 
 namespace TBClientLauncher
 {
@@ -23,7 +23,7 @@ namespace TBClientLauncher
         // Never redirect an incomplete installation or an update awaiting recovery.
         static bool HasLocalGame(string root)
         {
-            foreach (var name in new[] { "cstrike.exe", "cstrike", "tb-public.xml", "tb-pack-revision.txt", ".tbpack-work" })
+            foreach (var name in new[] { "cstrike.exe", "cstrike", "tb-public.xml", "tb-pack-revision.txt", ".tbpack-work", PackTrust.Marker })
             {
                 try { File.GetAttributes(Path.Combine(root,name)); return true; }
                 catch (FileNotFoundException) { }
@@ -39,14 +39,14 @@ namespace TBClientLauncher
             string root=dir.FullName.TrimEnd('\\','/');
             bool onDesktop=!String.IsNullOrEmpty(desktop) &&
                 String.Equals(root,desktop.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase);
-            bool fromBuild=dir.Name.Equals("out",StringComparison.OrdinalIgnoreCase) &&
+            bool fromBuild=dir.Name.Equals("out-250",StringComparison.OrdinalIgnoreCase) &&
                 File.Exists(Path.Combine(dir.Parent.FullName,"Build-TBLauncher.ps1"));
             if ((!onDesktop && !fromBuild) || String.IsNullOrEmpty(local) || HasLocalGame(root)) return root;
 
-            string test=Path.Combine(local,"TBClient-Test-010");
+            string test=Path.Combine(local,"TBClient-Test-250");
             if (fromBuild) return test;
             // A loose desktop copy may use the enrolled test game only. No directory search.
-            if (!File.Exists(Path.Combine(test,"tb-public.xml"))) return root;
+            if (!File.Exists(Path.Combine(test,"tb-public.xml")) || !File.Exists(Path.Combine(test,PackTrust.Marker))) return root;
             var trust=new PackTrust(test);
             if (trust.Exists(Path.Combine(test,".tbpack-work","pending"),false) ||
                 (trust.Exists(Path.Combine(test,"cstrike.exe"),false) &&
@@ -85,7 +85,7 @@ namespace TBClientLauncher
                 throw new DirectoryNotFoundException("Не найдена папка TBClient.\n"+config.Game);
             Guid probe;
             string name=Path.GetFileName(config.Game);
-            const string prefix="TBLauncher-Test-";
+            const string prefix="TBLauncher-Test-250-";
             config.Probe=config.Check &&
                 String.Equals(Path.GetDirectoryName(config.Game),local,StringComparison.OrdinalIgnoreCase) &&
                 name.StartsWith(prefix,StringComparison.Ordinal) && Guid.TryParseExact(name.Substring(prefix.Length),"N",out probe);
@@ -95,7 +95,7 @@ namespace TBClientLauncher
 
     internal static class Program
     {
-        internal const string Version="0.1.1";
+        internal const string Version="0.1.2";
         internal static void CheckIdle()
         {
             Process[] processes=Process.GetProcessesByName("cstrike");
@@ -126,6 +126,8 @@ namespace TBClientLauncher
                         var player=new PlayerSession(opt.Game);
                         if (opt.Profile)
                         {
+                            // Profile mode skips PackUpdater but must enforce the same base.
+                            new PackTrust(opt.Game);
                             player.EditProfile(null);
                             return 0;
                         }

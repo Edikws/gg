@@ -24,11 +24,9 @@ namespace TBClientLauncher
 
     internal sealed class PackTrust
     {
+        internal const string Channel = "TBClient-Windows-250-v1";
+        internal const string Marker = "tb-base-250.txt";
         private const string GameUI = "cstrike/cl_dlls/GameUI.dll";
-        private static readonly HashSet<string> Binaries = new HashSet<string>(StringComparer.Ordinal) {
-            "cstrike.exe", "FileSystem_Proxy.dll", "next_engine_mini.dll", "nitro_api2.dll",
-            "vgui2.dll", "cstrike/cl_dlls/client_mini.dll", GameUI
-        };
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly Regex Device = new Regex(
             @"\A(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|\z)",
@@ -40,6 +38,11 @@ namespace TBClientLauncher
         {
             this.root = root.TrimEnd('\\');
             if (!Exists(this.root, true)) throw new DirectoryNotFoundException("Папка игры не найдена.");
+            // Never recover, update or launch a different installation, even offline.
+            string marker = Path.Combine(this.root, Marker);
+            if (!Exists(marker, false) || new FileInfo(marker).Length > 64 ||
+                Utf8.GetString(File.ReadAllBytes(marker)).TrimStart((char)0xFEFF).TrimEnd('\r', '\n') != Channel)
+                throw new InvalidDataException("Нужна отдельная копия TBClient 2.5.0. Проверь tb-base-250.txt.");
             string pin = Path.Combine(this.root, "tb-public.xml");
             if (!Exists(pin, false))
                 throw new InvalidDataException("Нет tb-public.xml. Открой ярлык TBClient или запусти лаунчер из папки игры.");
@@ -116,19 +119,7 @@ namespace TBClientLauncher
 
         internal string Target(string name)
         {
-            if (String.IsNullOrEmpty(name) || name.Length > 150 || name.Contains(".."))
-                throw InvalidPack();
-            if (!Binaries.Contains(name))
-            {
-                if (!Regex.IsMatch(name, @"\Acstrike/(?:resource|gfx)/tbclient/.+\.(?:tga|bmp|png|jpg|jpeg|res|txt|wav)\z"))
-                    throw InvalidPack();
-                foreach (string component in name.Split('/'))
-                {
-                    if (!Regex.IsMatch(component, @"\A[A-Za-z0-9_-][A-Za-z0-9_.-]{0,62}\z") ||
-                        component.EndsWith(".", StringComparison.Ordinal) || Device.IsMatch(component))
-                        throw InvalidPack();
-                }
-            }
+            if (name != GameUI) throw InvalidPack();
             string path = Path.Combine(root, name.Replace('/', '\\'));
             Exists(path, false);
             return path;
@@ -197,7 +188,7 @@ namespace TBClientLauncher
                 }
             });
             doc.Finish();
-            if (channel != "TBClient-Windows-v1" || pack.Revision == 0 || pack.Files.Count == 0 ||
+            if (channel != Channel || pack.Revision == 0 || pack.Files.Count != 1 ||
                 pack.Notes == null || Encoding.UTF32.GetByteCount(pack.Notes) > 960 || Regex.IsMatch(pack.Notes, @"\p{Cc}"))
                 throw InvalidPack();
             return pack;
@@ -205,45 +196,22 @@ namespace TBClientLauncher
 
         private void ReadFiles(PackJson doc, List<PackEntry> files)
         {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var sizes = new Dictionary<string, int>(StringComparer.Ordinal);
-            long total = 0;
             doc.Expect('[');
-            do
-            {
-                if (files.Count >= 256) throw InvalidPack();
-                var item = new PackEntry();
-                doc.Fields(delegate(string field) {
-                    switch (field)
-                    {
-                        case "path": item.Path = doc.Text(); break;
-                        case "size": item.Size = doc.PositiveInt(); break;
-                        case "sha256": item.Sha256 = doc.Text(); break;
-                        default: throw InvalidPack();
-                    }
-                });
-                if (item.Size == 0 || item.Size > 33554432 || item.Sha256 == null ||
-                    !Regex.IsMatch(item.Sha256, @"\A[a-f0-9]{64}\z")) throw InvalidPack();
-                total += item.Size;
-                int previous;
-                if (total > 134217728 || (sizes.TryGetValue(item.Sha256, out previous) && previous != item.Size))
-                    throw InvalidPack();
-                sizes[item.Sha256] = item.Size;
-                Target(item.Path);
-                if (!names.Add(item.Path) || dirs.Contains(item.Path)) throw InvalidPack();
-                string parent = item.Path;
-                int slash;
-                while ((slash = parent.LastIndexOf('/')) >= 0)
+            var item = new PackEntry();
+            doc.Fields(delegate(string field) {
+                switch (field)
                 {
-                    parent = parent.Substring(0, slash);
-                    if (names.Contains(parent)) throw InvalidPack();
-                    dirs.Add(parent);
+                    case "path": item.Path = doc.Text(); break;
+                    case "size": item.Size = doc.PositiveInt(); break;
+                    case "sha256": item.Sha256 = doc.Text(); break;
+                    default: throw InvalidPack();
                 }
-                files.Add(item);
-            } while (doc.Take(','));
+            });
             doc.Expect(']');
-            if (!names.Contains(GameUI)) throw InvalidPack();
+            if (item.Size == 0 || item.Size > 33554432 || item.Sha256 == null ||
+                !Regex.IsMatch(item.Sha256, @"\A[a-f0-9]{64}\z")) throw InvalidPack();
+            Target(item.Path);
+            files.Add(item);
         }
 
         // Only the fixed manifest grammar is accepted. No type resolution,

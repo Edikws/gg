@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# TBClient publisher. Run on the Windows account that owns private.dpapi.
+# TBClient 2.5.0 UI-only publisher. Use the existing Windows publisher account.
 [CmdletBinding(DefaultParameterSetName='Build')]
 param(
     [Parameter(Mandatory=$true,ParameterSetName='Build')]
@@ -7,8 +7,7 @@ param(
     [Parameter(Mandatory=$true,ParameterSetName='Build')]
     [ValidateNotNullOrEmpty()][string]$Source,
     [Parameter(ParameterSetName='Build')][AllowEmptyString()][string]$Notes='',
-    [Parameter(Mandatory=$true,ParameterSetName='Key')][switch]$InitOnly,
-    [switch]$Initialize
+    [Parameter(Mandatory=$true,ParameterSetName='Key')][switch]$InitOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -19,9 +18,8 @@ $publisher=Join-Path $env:LOCALAPPDATA 'TBClientPublisher'
 $privateFile=Join-Path $publisher 'private.dpapi'
 $publicFile=Join-Path $publisher 'tb-public.xml'
 $required='cstrike/cl_dlls/GameUI.dll'
-$binaryNames=@('cstrike.exe','FileSystem_Proxy.dll','next_engine_mini.dll','nitro_api2.dll',
-               'vgui2.dll','cstrike/cl_dlls/client_mini.dll',$required)
-$dirs=@('cstrike','cstrike/cl_dlls','cstrike/resource','cstrike/gfx')
+$packs=Join-Path $publisher '250'
+$dirs=@('cstrike','cstrike/cl_dlls')
 $sourceFiles=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
 
 function Assert-Plain([IO.FileSystemInfo]$Entry) {
@@ -55,17 +53,12 @@ function Find-PackFiles([IO.DirectoryInfo]$Dir,[string]$Prefix) {
             $part -match '(^|[_.-])(admin|private|credentials?|secret[s]?|api[-_]?key|token|passwords?|profile|config|autoexec|users?|players?)([_.-]|$)') {
             throw "Unsafe path: $name"
         }
-        $resource=$name -cmatch '\Acstrike/(resource|gfx)/tbclient(?:/|\z)'
         if ($item -is [IO.DirectoryInfo]) {
-            if (!$resource -and $dirs -cnotcontains $name) { throw "Unexpected folder: $name" }
+            if ($dirs -cnotcontains $name) { throw "Unexpected folder: $name" }
             Find-PackFiles $item ($name+'/')
             continue
         }
-        if ($binaryNames -cnotcontains $name -and
-            !($resource -and $name -cmatch '\.(tga|bmp|png|jpg|jpeg|res|txt|wav)\z')) {
-            throw "File outside the release allowlist: $name"
-        }
-        if ($sourceFiles.Count -ge 256) { throw 'More than 256 files' }
+        if (!$required.Equals($name,[StringComparison]::Ordinal)) { throw "Only $required may be published. Found $name" }
         if ($sourceFiles.ContainsKey($name)) { throw "Duplicate path: $name" }
         $sourceFiles.Add($name,$item.FullName)
     }
@@ -109,11 +102,8 @@ if (!$InitOnly) {
     }
     Find-PackFiles $src ''
     if (!$sourceFiles.ContainsKey($required)) { throw "Required file missing: $required" }
-    $dest=Join-Path $publisher "pack-$Revision"
-    if (Test-Path -LiteralPath $dest) { throw 'Pack already exists. Choose a fresh revision.' }
+    $dest=Join-Path $packs "pack-$Revision"
 }
-Assert-Folder ([IO.DirectoryInfo]::new($env:LOCALAPPDATA))
-[void][IO.Directory]::CreateDirectory($publisher)
 Assert-Folder ([IO.DirectoryInfo]::new($publisher))
 $lockFile=Join-Path $publisher 'publisher.lock'
 if (Test-Path -LiteralPath $lockFile) { Assert-Plain ([IO.FileInfo]::new($lockFile)) }
@@ -126,38 +116,31 @@ try {
     $csp.Flags=[Security.Cryptography.CspProviderFlags]::CreateEphemeralKey
     $rsa=[Security.Cryptography.RSACryptoServiceProvider]::new(3072,$csp)
     $rsa.PersistKeyInCsp=$false
-    if (Test-Path -LiteralPath $privateFile) {
-        Assert-Plain ([IO.FileInfo]::new($privateFile))
-        $blob=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($privateFile),$null,'CurrentUser')
-        $rsa.ImportCspBlob($blob)
-    } else {
-        if (!$Initialize) { throw 'No signing key. For the first release use -InitOnly -Initialize.' }
-        if (Test-Path -LiteralPath $publicFile) { throw 'Public key exists. Restore its private key before publishing.' }
-        $blob=$rsa.ExportCspBlob($true)
-        Write-New $privateFile ([Security.Cryptography.ProtectedData]::Protect($blob,$null,'CurrentUser'))
-    }
+    # The 2.5.0 branch never creates or replaces the publisher's key pair.
+    Assert-Plain ([IO.FileInfo]::new($privateFile))
+    Assert-Plain ([IO.FileInfo]::new($publicFile))
+    $blob=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($privateFile),$null,'CurrentUser')
+    $rsa.ImportCspBlob($blob)
     [Array]::Clear($blob,0,$blob.Length)
     $blob=$null
     if ($rsa.PublicOnly -or $rsa.KeySize -ne 3072) { throw 'A 3072-bit RSA private key is required.' }
     $pub=$utf8.GetBytes($rsa.ToXmlString($false))
     $fingerprint=Get-Sha256 $pub
-    if (Test-Path -LiteralPath $publicFile) {
-        Assert-Plain ([IO.FileInfo]::new($publicFile))
-        if ((Get-Sha256 ([IO.File]::ReadAllBytes($publicFile))) -cne $fingerprint) {
-            throw 'Existing public key bytes differ. Check your Windows profile and key backup.'
-        }
-    } else {
-        Write-New $publicFile $pub
+    if ((Get-Sha256 ([IO.File]::ReadAllBytes($publicFile))) -cne $fingerprint) {
+        throw 'Existing public key bytes differ. Check your Windows profile and key backup.'
     }
     Write-Host "Public key: $publicFile"
     Write-Host "Public XML SHA256: $fingerprint"
     if ($InitOnly) { return }
 
+    [void][IO.Directory]::CreateDirectory($packs)
+    Assert-Folder ([IO.DirectoryInfo]::new($packs))
+    if (Test-Path -LiteralPath $dest) { throw 'Pack already exists. Choose a fresh revision.' }
     $names=[string[]]@($sourceFiles.Keys)
     [Array]::Sort($names,[StringComparer]::Ordinal)
     $items=[Collections.Generic.List[object]]::new()
     $total=0L
-    $staging=Join-Path $publisher ('.building-'+[guid]::NewGuid().ToString('N'))
+    $staging=Join-Path $packs ('.building-'+[guid]::NewGuid().ToString('N'))
     $filesDir=Join-Path $staging 'files'
     [void][IO.Directory]::CreateDirectory($filesDir)
     $written=@{}
@@ -178,7 +161,14 @@ try {
                 $pos+=$n
             }
         } finally { $reader.Dispose() }
-        if ($binaryNames -ccontains $name) { Assert-Pe32 $bytes $name }
+        Assert-Pe32 $bytes $name
+        # An extra wrong-build check, independent of the signed channel. Scan
+        # the exact UTF-16LE bytes of the footer without assuming PE alignment.
+        $binary=[Text.Encoding]::GetEncoding(28591)
+        $footer=$binary.GetString([Text.Encoding]::Unicode.GetBytes('2.5.0  /  MODERN R'))
+        if ($binary.GetString($bytes).IndexOf($footer,[StringComparison]::Ordinal) -lt 0) {
+            throw 'The 2.5.0 Modern menu identifier is missing. Verify the GameUI.dll build.'
+        }
         $digest=Get-Sha256 $bytes
         if (!$written.ContainsKey($digest)) {
             Write-New (Join-Path $filesDir "$digest.bin") $bytes
@@ -187,7 +177,7 @@ try {
         $items.Add([ordered]@{path=$name;size=$len;sha256=$digest})
     }
     $manifest=[ordered]@{
-        channel='TBClient-Windows-v1'
+        channel='TBClient-Windows-250-v1'
         revision=$Revision
         notes=$Notes
         files=$items.ToArray()

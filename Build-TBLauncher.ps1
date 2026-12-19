@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # Offline build for Windows PowerShell and .NET Framework 4.8.
 [CmdletBinding()]
-param([ValidateNotNullOrEmpty()][string]$Artwork, [switch]$DesktopShortcut)
+param([ValidateNotNullOrEmpty()][string]$Artwork, [switch]$DesktopShortcut, [switch]$ShortcutOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Use Windows PowerShell 5.1 on Windows.' }
@@ -36,12 +36,15 @@ function Test-Entry([string]$Dir,[string]$Name) {
 
 function New-TBDesktopShortcut([string]$Launcher) {
     $desktop=[Environment]::GetFolderPath('DesktopDirectory')
-    $game=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'TBClient-Test-010'
+    $game=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'TBClient-Test-250'
     Assert-Folder $desktop
-    foreach ($name in @('cstrike.exe','tb-public.xml','tb-pack-revision.txt')) {
+    foreach ($name in @('cstrike.exe','tb-public.xml','tb-pack-revision.txt','tb-base-250.txt')) {
         Assert-File (Join-Path $game $name)
     }
-    $leaf='TBClient - Play.lnk'
+    if ([IO.File]::ReadAllText("$game\tb-base-250.txt").TrimEnd([char[]]@(13,10)) -cne 'TBClient-Windows-250-v1') {
+        throw 'Incorrect TBClient 2.5.0 installation marker.'
+    }
+    $leaf='TBClient 2.5 - Play.lnk'
     $path=Join-Path $desktop $leaf
     $arguments='--game "'+$game+'"'
     $shell=New-Object -ComObject WScript.Shell
@@ -52,7 +55,7 @@ function New-TBDesktopShortcut([string]$Launcher) {
         $link.TargetPath=$Launcher
         $link.Arguments=$arguments
         $link.WorkingDirectory=$game
-        $link.Description='TBClient | TOP-BOOST.NET'
+        $link.Description='TBClient 2.5.0 | TOP-BOOST.NET'
         $link.Save()
         try { [IO.File]::Move($tmp,$path) }
         finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
@@ -65,6 +68,13 @@ function New-TBDesktopShortcut([string]$Launcher) {
     }
     Write-Host "[OK] Desktop shortcut: $path"
     Write-Host "Game: $game"
+}
+
+if ($ShortcutOnly) {
+    $launcherFile="$PSScriptRoot\out-250\TBClient.exe"
+    Assert-File $launcherFile
+    New-TBDesktopShortcut $launcherFile
+    return
 }
 
 function New-BadgePng([int]$Size) {
@@ -217,8 +227,8 @@ foreach ($name in $inputs) {
     $options+="$src\$name"
 }
 
-$output="$PSScriptRoot\out"
-if (!(Test-Entry $PSScriptRoot 'out')) { [void][IO.Directory]::CreateDirectory($output) }
+$output="$PSScriptRoot\out-250"
+if (!(Test-Entry $PSScriptRoot 'out-250')) { [void][IO.Directory]::CreateDirectory($output) }
 Assert-Folder $output
 $target="$output\TBClient.exe"
 $leaf='.launcher-'+[guid]::NewGuid().ToString('N')

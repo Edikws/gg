@@ -14,10 +14,16 @@ using System.Web.Script.Serialization;
 
 namespace TBClientLauncher
 {
+    internal sealed class NoReleaseException : IOException
+    {
+        internal NoReleaseException(Exception inner)
+            : base("Для TBClient 2.5.0 пока нет доступного выпуска.", inner) { }
+    }
+
     // The caller holds the launcher mutex. Run on a worker thread before starting the game.
     internal sealed class PackUpdater
     {
-        private const string Feed = "https://gc.top-boost.net/tb/releases";
+        private const string Feed = "https://gc.top-boost.net/tb/releases-250";
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private readonly string root, work, pending, counter;
         private readonly byte[] entropy;
@@ -31,7 +37,7 @@ namespace TBClientLauncher
             work = Path.Combine(root, ".tbpack-work");
             pending = Path.Combine(work, "pending");
             counter = Path.Combine(root, "tb-pack-revision.txt");
-            entropy = Utf8.GetBytes("TBClient-Windows-v1|" + root.ToUpperInvariant());
+            entropy = Utf8.GetBytes(PackTrust.Channel + "|" + root.ToUpperInvariant());
             this.progress = progress ?? delegate { };
             this.cancel = cancel;
         }
@@ -170,7 +176,7 @@ namespace TBClientLauncher
                     bool paused = manifest && http != null && http.StatusCode == HttpStatusCode.NotFound;
                     if (ex.Response != null) ex.Response.Close();
                     cancel.ThrowIfCancellationRequested();
-                    if (paused) throw new IOException("Сейчас нет опубликованного обновления.", ex);
+                    if (paused) throw new NoReleaseException(ex);
                     throw;
                 }
                 using (response)
@@ -250,7 +256,7 @@ namespace TBClientLauncher
                 progress("download", entry.Path, done, total);
             }
 
-            // CurrentUser DPAPI, field names, file names and commit point match Update-TBPack.ps1.
+            // Keep recovery records scoped to this channel, game folder and Windows account.
             if (ReadCounter() != current) throw new IOException("Во время загрузки изменилась ревизия игры.");
             var record = new Dictionary<string, object> {
                 { "from", current }, { "envelope", Convert.ToBase64String(envelope) }, { "old", old }

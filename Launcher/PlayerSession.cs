@@ -16,20 +16,22 @@ using Microsoft.Win32;
 
 namespace TBClientLauncher
 {
-    // File format and credentials are shared with the old PowerShell launcher.
+    // Share only the protected TB ID across releases. Consent and pending events are per channel.
     internal sealed class PlayerSession
     {
         private static readonly Encoding Utf8 = new UTF8Encoding(false);
         private const string Endpoint = "https://gc.top-boost.net/tb/events";
         private const string TraceVariable = "TBCLIENT_SESSION_FILE";
-        private readonly string game, home, queue, enabled, consent, presence, nickname;
+        private readonly string game, identityFile, queue, enabled, consent, presence, nickname;
         private string token, profile, session, log;
         private bool prepared, sharing, live;
 
         public PlayerSession(string game)
         {
             this.game = Path.GetFullPath(game);
-            home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TBClientProfile");
+            string profileRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TBClientProfile");
+            identityFile = Path.Combine(profileRoot, "profile.key");
+            string home = Path.Combine(profileRoot, "250");
             queue = Path.Combine(home, "pending");
             enabled = Path.Combine(this.game, "tb-collector.enabled");
             consent = Path.Combine(home, "sharing.txt");
@@ -62,15 +64,14 @@ namespace TBClientLauncher
         private void Identity()
         {
             Directory.CreateDirectory(queue);
-            string path = Path.Combine(home, "profile.key");
-            if (!File.Exists(path))
+            if (!File.Exists(identityFile))
             {
                 byte[] random = new byte[32];
                 using (var generator = RandomNumberGenerator.Create()) generator.GetBytes(random);
-                try { WriteBytes(path, ProtectedData.Protect(random, null, DataProtectionScope.CurrentUser)); }
+                try { WriteBytes(identityFile, ProtectedData.Protect(random, null, DataProtectionScope.CurrentUser)); }
                 finally { Array.Clear(random, 0, random.Length); }
             }
-            byte[] clear = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
+            byte[] clear = ProtectedData.Unprotect(File.ReadAllBytes(identityFile), null, DataProtectionScope.CurrentUser);
             try
             {
                 using (var sha = SHA256.Create())
@@ -112,7 +113,7 @@ namespace TBClientLauncher
             bool active = File.Exists(enabled);
             using (var form = new Form())
             {
-                form.Text = "TBClient  /  Профиль";
+                form.Text = "TBClient 2.5.0  /  Профиль";
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.MinimizeBox = form.MaximizeBox = false;
                 form.StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
@@ -132,12 +133,12 @@ namespace TBClientLauncher
                 layout.Controls.Add(nick);
                 var share = new CheckBox {
                     AutoSize = true, Enabled = active, Checked = active && ReadSetting(consent) == "Yes",
-                    Text = active ? "Передавать статистику TOP-BOOST" : "Сбор статистики в этой установке отключён"
+                    Text = active ? "Передавать статистику TBClient 2.5.0 в TOP-BOOST" : "Сбор статистики в этой установке отключён"
                 };
                 layout.Controls.Add(share);
                 layout.Controls.Add(new Label {
                     AutoSize = true, MaximumSize = new Size(472, 0), ForeColor = Color.Silver,
-                    Text = "TB ID, UID NextClient, сборка, ник, запуск и выход, открытие списка серверов, адрес игрового сервера, карта, источник и время подключения. Данные хранятся до 30 дней для статистики и сверки с nDirect. При отказе очередь отправки очищается."
+                    Text = "Общий TB ID, UID NextClient, сборка, ник, запуск и выход, открытие списка серверов, адрес игрового сервера, карта, источник и время подключения. Данные хранятся до 30 дней для общей статистики в nDirect. Отказ очищает очередь версии 2.5.0."
                 });
                 var online = new CheckBox {
                     AutoSize = true, Enabled = share.Checked, Checked = share.Checked && ReadSetting(presence) == "Yes",
@@ -196,7 +197,7 @@ namespace TBClientLauncher
                     using (RegistryKey sub = root.OpenSubKey(@"Software\Valve\Half-Life\nextclient\global"))
                     {
                         Guid uid;
-                        if (sub != null && Guid.TryParse(Convert.ToString(sub.GetValue("uid")), out uid))
+                        if (sub != null && Guid.TryParse(Convert.ToString(sub.GetValue("uid")), out uid) && uid != Guid.Empty)
                             return uid.ToString("D").ToUpperInvariant();
                     }
                 }
@@ -410,6 +411,9 @@ namespace TBClientLauncher
                 }
             }
             if (lines.Count == 0 || start >= 100000) return;
+            // A fresh NextClient installation can assign the UID after the launcher starts.
+            // Never attach today's registry UID to another session's offline queue.
+            if (sid == session && meta.uid.Length == 0) meta.uid = Uid();
             var batch = new Batch { session = sid, uid = meta.uid, build = meta.build, start = start, lines = lines };
             byte[] body = Json(batch);
             while (body.Length > 65536)

@@ -38,7 +38,7 @@ namespace TBClientLauncher
         internal LauncherWindow(Options options,PlayerSession session)
         {
             opt=options; player=session;
-            Text="TBClient  |  TOP-BOOST.NET";
+            Text="TBClient 2.5.0  |  TOP-BOOST.NET";
             FormBorderStyle=FormBorderStyle.None;
             AutoScaleMode=AutoScaleMode.None;
             StartPosition=FormStartPosition.CenterScreen;
@@ -178,7 +178,7 @@ namespace TBClientLauncher
                 if (offline)
                     ShowStatus("Обновление пропущено","Запускаем установленную версию. Повторим проверку при следующем запуске.",0);
                 else
-                    ShowStatus(opt.Check?"Версия актуальна":"Запускаем игру","TBClient   ·   Ревизия "+revision,1);
+                    ShowStatus(opt.Check?"Версия актуальна":"Запускаем игру","TBClient 2.5.0   ·   Ревизия "+revision,1);
                 if (opt.Check)
                 {
                     Result=0;
@@ -202,12 +202,12 @@ namespace TBClientLauncher
             catch (Exception ex)
             {
                 if (cancel.IsCancellationRequested) { Result=2; Finish(); return; }
-                Result=1; failed=true;
+                Result=ex is NoReleaseException ? 3 : 1; failed=true;
                 if (opt.AutoClose) { Finish(); return; }
                 SetBlocked(false);
                 string message=ex.Message;
                 if (ex is WebException)
-                    message=message.Contains("404")?"Выпуск недоступен. Проверь публикацию и паузу в nDirect.":"Проверь подключение к интернету и повтори попытку.";
+                    message=message.Contains("404")?"Сервер не нашёл файл выпуска 2.5.0.":"Проверь подключение к интернету и повтори попытку.";
                 ShowStatus("Не удалось завершить запуск",message.Replace('\r',' ').Replace('\n',' '),0);
                 stopButton.Text="Закрыть";
                 retryButton.Visible=true;
@@ -265,7 +265,7 @@ namespace TBClientLauncher
             }
             g.Restore(state);
             using (var b=new SolidBrush(current)) g.FillEllipse(b,35,370,7,7);
-            Label(g,"TBClient  v"+Program.Version+(revision==""?"":"     /     Ревизия "+revision),50,356,395,34,13,dim,false,false);
+            Label(g,"TBClient 2.5.0  ·  v"+Program.Version+(revision==""?"":"     /     Ревизия "+revision),50,356,395,34,13,dim,false,false);
             using (var pen=new Pen(Rgb(53,61,69))) g.DrawRectangle(pen,0,0,W-1,H-1);
         }
 
