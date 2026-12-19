@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # Copy the working 2.4.0 installation once. No writes to that installation.
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$ExpectedHash)
+param([Parameter(Mandatory=$true)][ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$ExpectedHash, [switch]$CompareStartup)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $ExpectedHash=$ExpectedHash.ToUpperInvariant()
@@ -83,7 +83,8 @@ function Copy-Tree([IO.DirectoryInfo]$From,[string]$To) {
     [long]$bytes=4096
     foreach ($entry in $From.EnumerateFileSystemInfos()) {
         Assert-Plain $entry
-        if ($entry.FullName -in @("$source\.tbpack-work","$source\cstrike\resource\tbharbor01")) { continue }
+        if ($entry.FullName -eq "$source\.tbpack-work") { continue }
+        if (!$CompareStartup -and $entry.FullName -eq "$source\cstrike\resource\tbharbor01") { continue }
         $path=if ($To) { Join-Path $To $entry.Name } else { '' }
         if ($entry -is [IO.DirectoryInfo]) {
             if ($entry.Name -notin 'crashes','logs') { $bytes+=(Copy-Tree $entry $path) }
@@ -98,6 +99,11 @@ function Copy-Tree([IO.DirectoryInfo]$From,[string]$To) {
 Assert-Closed
 Assert-Base $source $stock
 if ($ExpectedHash -eq $stock -or (Get-Digest $compiled) -ne $ExpectedHash) { throw 'Modern build missing or changed.' }
+if ($CompareStartup) {
+    Assert-Modern $dest
+    & "$PSScriptRoot\Compare-Startup.ps1" -Native $source -Modern $dest -Expected $ExpectedHash
+    return
+}
 if (Test-Entry $local 'TBClient-Modern-240') {
     Assert-Modern $dest
     if ((Get-Digest "$dest\tb-public.xml") -ne (Get-Digest "$local\TBClientPublisher\tb-public.xml")) {

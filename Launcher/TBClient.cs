@@ -176,6 +176,8 @@ namespace TBClientLauncher
                                     string code = "0x" + failure.ToString("X8", CultureInfo.InvariantCulture);
                                     string reason = code == "0xC0000005"
                                         ? "При запуске произошла ошибка доступа к памяти."
+                                        : code == "0xFFFF7002"
+                                        ? "Crashpad не смог получить снимок процесса. Код исходного сбоя неизвестен."
                                         : "Игра завершилась вскоре после запуска.";
                                     MessageBox.Show("cstrike.exe  ·  " + code + "\n" + reason +
                                         "\n\nПапка игры\n" + opt.Game + "\n\nЖурналы запуска\nlauncher.log и nitro_api.log",
