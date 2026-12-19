@@ -137,6 +137,7 @@ if (!$CheckOnly) {
         throw "Allow $([Math]::Ceiling($need/1GB)) GiB free for the separate game copy."
     }
 }
+& "$PSScriptRoot\server_tests\Test-Customization.ps1" -Root $PSScriptRoot
 & "$PSScriptRoot\Build-TBLauncher.ps1"
 & "$PSScriptRoot\server_tests\Test-ServerFeed.ps1" -Root $PSScriptRoot
 if (!(Test-Path -LiteralPath $pack)) {
@@ -195,7 +196,10 @@ if ((Get-Digest (Join-Path $src.FullName 'cstrike\MiscellaneousSettings.vdf')) -
 Write-Host '[OK] Original game files, nDirect address, partner and browser settings verified.'
 if (Test-Path -LiteralPath $dest) { throw 'Target appeared during setup.' }
 [IO.Directory]::Move($staging,$dest)
-try { & "$PSScriptRoot\Build-TBLauncher.ps1" -ShortcutOnly }
+try {
+    & "$PSScriptRoot\Native240\Add-TB240Radar.ps1" -Game $dest
+    & "$PSScriptRoot\Build-TBLauncher.ps1" -ShortcutOnly
+}
 catch {
     [IO.Directory]::Move($dest,$staging)
     throw

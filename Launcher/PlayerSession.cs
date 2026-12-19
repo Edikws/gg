@@ -290,6 +290,7 @@ namespace TBClientLauncher
             info.EnvironmentVariables.Remove(TraceVariable);
             string nick = ReadSetting(nickname);
             if (ValidNick(nick)) info.Arguments += " +name \"" + nick + "\"";
+            info.Arguments += HudSettings.Load(game).LaunchArguments();
             if (server != null)
             {
                 if (!ServerFeed.IsValidAddress(server)) throw new InvalidDataException("Некорректный адрес сервера.");

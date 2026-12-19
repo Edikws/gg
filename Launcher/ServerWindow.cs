@@ -10,17 +10,19 @@ namespace TBClientLauncher
 {
     internal sealed partial class LauncherWindow
     {
-        const int MenuHeight = 594;
+        const int MenuHeight = 622;
+        SceneArt scenes;
         readonly ServerButton[] slots = new ServerButton[4];
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 30000 };
         CancellationTokenSource feed;
-        Button refresh;
+        Button refresh, quick;
         bool choosing, fetching, starting;
         string feedStatus = "";
 
         void ShowServers()
         {
             clock.Stop();
+            scenes = new SceneArt();
             choosing = true;
             AccessibleName = "TBClient 2.4.0. Выбор сервера";
             stopButton.Visible = retryButton.Visible = false;
@@ -28,9 +30,36 @@ namespace TBClientLauncher
             CenterToScreen();
             refresh = MakeButton("Обновить", W-133, 220, 101, 32, false);
             refresh.Click += delegate { RefreshServers(); };
-            var play = MakeButton("Играть", W-187, 526, 155, 43, true);
+            quick = MakeButton("Быстрая игра", W-194, 136, 162, 42, true);
+            quick.Enabled=false;
+            quick.Click += delegate {
+                foreach (var slot in slots) {
+                    var card=slot.Card;
+                    if (card!=null && card.Online && card.Capacity>card.Players)
+                    {
+                        StartGame(card.Address);
+                        return;
+                    }
+                }
+            };
+            var site=MakeButton("TOP-BOOST.NET", W-321, 78, 155, 36, false);
+            var news=MakeButton("Telegram", W-156, 78, 124, 36, false);
+            site.Click+=delegate { OpenSite("https://top-boost.net/"); };
+            news.Click+=delegate { OpenSite("https://t.me/topboostnet"); };
+            var play = MakeButton("Играть", W-187, 553, 155, 43, true);
             play.Click += delegate { StartGame(null); };
-            var edit = MakeButton("Профиль", W-309, 526, 111, 43, false);
+            var hud = MakeButton("Прицел, радар, меню", W-490, 553, 172, 43, false);
+            hud.AccessibleName = "Прицел, радар и оформление меню";
+            hud.Click += delegate {
+                if (starting) return;
+                try
+                {
+                    Program.CheckIdle();
+                    using (var window = new HudWindow(opt.Game,scenes)) window.ShowDialog(this);
+                }
+                catch (Exception ex) { MessageBox.Show(this,ex.Message,"Настройки игры"); }
+            };
+            var edit = MakeButton("Профиль", W-309, 553, 111, 43, false);
             edit.Click += delegate {
                 if (starting) return;
                 try { player.EditProfile(this); }
@@ -50,6 +79,12 @@ namespace TBClientLauncher
             play.Focus();
             RefreshServers();
             Invalidate();
+        }
+
+        void OpenSite(string address)
+        {
+            try { using (var browser=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address) { UseShellExecute=true })) {} }
+            catch (Exception ex) { MessageBox.Show(this,ex.Message,"Не удалось открыть сайт"); }
         }
 
         void StartGame(string address)
@@ -96,11 +131,16 @@ namespace TBClientLauncher
             catch (Exception) { cards = ServerFeed.Defaults(); }
             if (token.IsCancellationRequested || IsDisposed || closing) return;
             int online = 0;
+            quick.Enabled = false;
             for (int i = 0; i < slots.Length; i++)
             {
                 var card = i < cards.Length ? cards[i] : null;
                 slots[i].UpdateCard(card);
-                if (card != null && card.Online) online++;
+                if (card != null && card.Online)
+                {
+                    online++;
+                    if (card.Capacity>card.Players) quick.Enabled=true;
+                }
             }
             feedStatus = online == 0 ? "Нет ответов от серверов" :
                 "Ответили " + online + " из " + cards.Length + "   ·   " + DateTime.Now.ToString("HH:mm:ss");
@@ -111,6 +151,7 @@ namespace TBClientLauncher
 
         void StopServers()
         {
+            if (scenes != null) { scenes.Dispose(); scenes = null; }
             if (feed == null) return;
             poll.Dispose();
             feed.Cancel();
@@ -122,11 +163,11 @@ namespace TBClientLauncher
         {
             Label(g,"Серверы",30,213,205,42,24,text,true,false);
             Label(g,feedStatus,234,218,363,35,13,dim,false,true);
-            using (var line = new Pen(Rgb(42,50,63))) g.DrawLine(line,32,507,W-32,507);
-            Label(g,"TBClient 2.4.0    /    Меню "+revision,30,520,372,28,14,text,true,false);
+            using (var line = new Pen(Rgb(42,50,63))) g.DrawLine(line,32,535,W-32,535);
+            Label(g,"TBClient 2.4.0   /   Меню "+revision,30,546,218,28,14,text,true,false);
             string state = unpublished ? "Установлено локально" :
-                offline ? "Проверка обновлений пропущена" : "Обновления проверены";
-            Label(g,state+"   ·   v"+Program.Version,30,547,380,25,13,dim,false,false);
+                offline ? "Проверка пропущена" : "Обновления проверены";
+            Label(g,state+"   ·   v"+Program.Version,30,575,218,25,12,dim,false,false);
             using (var pen = new Pen(Rgb(53,61,69))) g.DrawRectangle(pen,0,0,W-1,MenuHeight-1);
         }
 
@@ -144,7 +185,7 @@ namespace TBClientLauncher
                 FlatStyle = FlatStyle.Flat;
                 FlatAppearance.BorderSize = 0;
                 DoubleBuffered = true;
-                Bounds = owner.Rect(32+347*(index%2),269+116*(index/2),335,104);
+                Bounds = owner.Rect(32+347*(index%2),269+130*(index/2),335,118);
                 UpdateCard(null);
             }
 
@@ -169,8 +210,17 @@ namespace TBClientLauncher
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.ScaleTransform(owner.zoom,owner.zoom);
-                using (var border = new Pen(hot ? owner.accent : Rgb(46,55,68)))
-                    g.DrawRectangle(border,1,1,332,101);
+                if (owner.scenes != null)
+                {
+                    var area = new Rectangle(1,1,333,116);
+                    owner.scenes.Draw(g,SceneArt.Scene(Card==null ? null : Card.Map,number-1),area);
+                    using (var wash = new LinearGradientBrush(area, Color.FromArgb(238,10,17,26),
+                        Color.FromArgb(hot ? 80 : 125,10,17,26), 0f)) g.FillRectangle(wash,area);
+                    using (var tint = new LinearGradientBrush(area, Color.FromArgb(105,10,17,26),
+                        Color.FromArgb(205,10,17,26), 90f)) g.FillRectangle(tint,area);
+                }
+                using (var border = new Pen(hot ? owner.accent : Rgb(56,67,85)))
+                    g.DrawRectangle(border,1,1,332,115);
                 bool online = Card != null && Card.Online;
                 Color state = online ? Rgb(88,214,160) : owner.dim;
                 using (var dot = new SolidBrush(state)) g.FillEllipse(dot,16,20,7,7);
@@ -183,10 +233,10 @@ namespace TBClientLauncher
                 }
                 if (online) Label(g,Card.Players+"/"+Card.Capacity,262,10,58,26,14,state,true,true);
                 Label(g,online ? (Card.Map.Length>0 ? Card.Map : "Карта неизвестна") : "Нет ответа",
-                    14,38,219,24,14,online ? owner.text : owner.dim,false,false);
-                if (online) Label(g,Card.Ping+" мс",232,38,88,24,13,owner.dim,false,true);
-                Label(g,Card.Address,14,69,195,22,12,owner.dim,false,false);
-                Label(g,"Войти  →",210,68,109,24,14,owner.accent,true,true);
+                    14,43,219,24,14,online ? owner.text : owner.dim,false,false);
+                if (online) Label(g,Card.Ping+" мс",232,43,88,24,13,owner.dim,false,true);
+                Label(g,Card.Address,14,80,195,22,13,Rgb(204,214,225),false,false);
+                Label(g,"Войти  →",210,79,109,24,14,owner.accent,true,true);
             }
         }
     }

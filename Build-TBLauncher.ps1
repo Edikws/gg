@@ -197,7 +197,7 @@ Assert-Folder $PSScriptRoot
 $src="$PSScriptRoot\Launcher"
 $manifest="$src\app.manifest"
 Assert-File $manifest
-$inputs=@('TBClient.cs','LauncherWindow.cs','ServerWindow.cs','ServerFeed.cs','PackTrust.cs','PackUpdater.cs','PlayerSession.cs')
+$inputs=@('TBClient.cs','LauncherWindow.cs','ServerWindow.cs','ServerFeed.cs','PackTrust.cs','PackUpdater.cs','PlayerSession.cs','HudSettings.cs','MenuStyle.cs','RadarStyle.cs','SceneArt.cs','HudWindow.cs')
 $windir=[Environment]::GetFolderPath('Windows')
 $framework="$windir\Microsoft.NET\Framework64\v4.0.30319"
 if (![IO.File]::Exists("$framework\csc.exe")) { $framework="$windir\Microsoft.NET\Framework\v4.0.30319" }
@@ -240,6 +240,16 @@ if (Test-Entry $output $leaf) { throw 'Build directory collision.' }
 Assert-Folder $stage
 try {
     New-LauncherIcon "$stage\TBClient.ico"
+    $sheet="$PSScriptRoot\art\modern.jpg.b64"
+    Assert-File $sheet
+    $picture=[Convert]::FromBase64String([IO.File]::ReadAllText($sheet))
+    $hasher=[Security.Cryptography.SHA256]::Create()
+    try { $sum=[BitConverter]::ToString($hasher.ComputeHash($picture)).Replace('-','') }
+    finally { $hasher.Dispose() }
+    if ($sum -ne '54c1fd49cee42c474fd882a4afec2e17424c1c6050975b65ff28fe90461e3985') { throw 'Unexpected scene artwork.' }
+    [IO.File]::WriteAllBytes("$stage\Scenes.jpg",$picture)
+    $options+='/resource:Scenes.jpg,TBClient.Scenes'
+
     if ($PSBoundParameters.ContainsKey('Artwork')) {
         Export-Artwork $Artwork "$stage\Harbor.jpg"
         $options+='/resource:Harbor.jpg,TBClient.Harbor'
@@ -252,6 +262,27 @@ try {
     Assert-File $built
     if ([Reflection.AssemblyName]::GetAssemblyName($built).Name -cne 'TBClient') {
         throw 'Unexpected launcher assembly name.'
+    }
+    # Render the actual off-screen dialog with a disposable test path before
+    # replacing the previous executable. Never start a game or save settings.
+    Add-Type -AssemblyName System.Windows.Forms
+    $asm=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($built))
+    $sceneType=$asm.GetType('TBClientLauncher.SceneArt',$true)
+    $formType=$asm.GetType('TBClientLauncher.HudWindow',$true)
+    $sheetArt=[Activator]::CreateInstance($sceneType)
+    $preview=$null
+    $surface=$null
+    try {
+        $ctor=$formType.GetConstructor([Type[]]@([string],$sceneType))
+        $preview=$ctor.Invoke([object[]]@($stage,$sheetArt))
+        if ($preview.Controls.Count -lt 25) { throw 'Incomplete HUD window.' }
+        $surface=[Drawing.Bitmap]::new($preview.Width,$preview.Height)
+        $preview.DrawToBitmap($surface,[Drawing.Rectangle]::new(0,0,$surface.Width,$surface.Height))
+        Write-Host '[OK] HUD preview, settings controls and bundled scene artwork.'
+    } finally {
+        if ($null -ne $surface) { $surface.Dispose() }
+        if ($null -ne $preview) { $preview.Dispose() }
+        $sheetArt.Dispose()
     }
     $hash=(Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash
     Assert-Folder $output
@@ -278,7 +309,7 @@ try {
 } finally {
     try {
         Assert-Folder $stage
-        foreach ($fileName in @('TBClient.exe','TBClient.ico','Harbor.jpg')) {
+        foreach ($fileName in @('TBClient.exe','TBClient.ico','Harbor.jpg','Scenes.jpg')) {
             if (Test-Entry $stage $fileName) {
                 Assert-File "$stage\$fileName"
                 [IO.File]::Delete("$stage\$fileName")
