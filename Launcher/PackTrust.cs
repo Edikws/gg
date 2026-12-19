@@ -24,9 +24,10 @@ namespace TBClientLauncher
 
     internal sealed class PackTrust
     {
-        internal const string Channel = "TBClient-Windows-250-v1";
+        internal const string Channel = "TBClient-Menu-250-v1";
         internal const string Marker = "tb-base-250.txt";
-        private const string GameUI = "cstrike/cl_dlls/GameUI.dll";
+        private const string Menu = "cstrike/resource/GameMenu.res";
+        internal const int MaxMenuSize = 65536;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly Regex Device = new Regex(
             @"\A(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|\z)",
@@ -119,7 +120,7 @@ namespace TBClientLauncher
 
         internal string Target(string name)
         {
-            if (name != GameUI) throw InvalidPack();
+            if (name != Menu) throw InvalidPack();
             string path = Path.Combine(root, name.Replace('/', '\\'));
             Exists(path, false);
             return path;
@@ -208,7 +209,7 @@ namespace TBClientLauncher
                 }
             });
             doc.Expect(']');
-            if (item.Size == 0 || item.Size > 33554432 || item.Sha256 == null ||
+            if (item.Size == 0 || item.Size > MaxMenuSize || item.Sha256 == null ||
                 !Regex.IsMatch(item.Sha256, @"\A[a-f0-9]{64}\z")) throw InvalidPack();
             Target(item.Path);
             files.Add(item);

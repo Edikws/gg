@@ -143,7 +143,7 @@ namespace TBClientLauncher
                 layout.Controls.Add(share);
                 layout.Controls.Add(new Label {
                     AutoSize = true, MaximumSize = new Size(472, 0), ForeColor = Color.Silver,
-                    Text = active ? "Для общей статистики nDirect до 30 дней хранятся TB ID, UID NextClient, сборка, ник, запуск и выход, открытие списка серверов, адрес игрового сервера, карта, источник и время подключения. Отключение очищает очередь версии 2.5.0."
+                    Text = active ? "Лаунчер передаёт TB ID, UID NextClient, версию GameUI, время запуска и выхода. Хранение до 30 дней. Отключение очищает очередь TBClient 2.5.0. Штатная статистика подключений NextClient работает отдельно."
                                   : "Сбор статистики в этой установке отключён."
                 });
                 var online = new CheckBox {
@@ -270,7 +270,17 @@ namespace TBClientLauncher
             return DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) + "\t" + kind + "\t\t\t\t\n";
         }
 
-        public Process Start()
+        public void CheckNativeMenu()
+        {
+            using (var input = File.OpenRead(Path.Combine(game, @"cstrike\cl_dlls\GameUI.dll")))
+            using (var sha = SHA256.Create())
+                if (Hex(sha.ComputeHash(input)) != "37BBBBB150CAF203045150FC61EE403321BE5384D09F38EA1B6C1FA16DD4ED88")
+                    throw new InvalidDataException("Для этой версии требуется оригинальная GameUI.dll из комплекта 2.5.0.");
+            if (!File.Exists(Path.Combine(game, @"cstrike\resource\GameMenu.res")))
+                throw new FileNotFoundException("Отсутствует GameMenu.res. Проверь установку меню 2.5.0.");
+        }
+
+        public Process Start(string server)
         {
             if (!prepared) throw new InvalidOperationException("Профиль ещё не подготовлен.");
             prepared = false;
@@ -280,6 +290,12 @@ namespace TBClientLauncher
             info.EnvironmentVariables.Remove(TraceVariable);
             string nick = ReadSetting(nickname);
             if (ValidNick(nick)) info.Arguments += " +name \"" + nick + "\"";
+            if (server != null)
+            {
+                if (!ServerFeed.IsValidAddress(server)) throw new InvalidDataException("Некорректный адрес сервера.");
+                info.Arguments += " +connect " + server;
+            }
+            CheckNativeMenu();
             sharing = sharing && Allowed();
             if (sharing)
             {
@@ -296,7 +312,6 @@ namespace TBClientLauncher
                 using (var sha = SHA256.Create()) build = Hex(sha.ComputeHash(input)).Substring(0, 16);
                 WriteBytes(Path.ChangeExtension(log, ".json"), Json(new Metadata { uid = Uid(), build = build, start = 0 }));
                 File.WriteAllText(log, Marker("launch"), Utf8);
-                info.EnvironmentVariables[TraceVariable] = log;
             }
             try { return Process.Start(info); }
             catch

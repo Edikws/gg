@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# TBClient 2.5.0 UI-only publisher. Use the existing Windows publisher account.
+# TBClient 2.5.0 native menu publisher. Use the existing Windows publisher account.
 [CmdletBinding(DefaultParameterSetName='Build')]
 param(
     [Parameter(Mandatory=$true,ParameterSetName='Build')]
@@ -11,16 +11,16 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-if ($env:OS -ne 'Windows_NT') { throw 'This tool needs Windows DPAPI.' }
+if ($env:OS -ne 'Windows_NT' -or $env:LOCALAPPDATA -notmatch '\A[A-Za-z]:\\[^:]+\z') {
+    throw 'Run from the publisher account on Windows with a local profile.'
+}
 Add-Type -AssemblyName System.Security
 $utf8=[Text.UTF8Encoding]::new($false,$true)
 $publisher=Join-Path $env:LOCALAPPDATA 'TBClientPublisher'
 $privateFile=Join-Path $publisher 'private.dpapi'
 $publicFile=Join-Path $publisher 'tb-public.xml'
-$required='cstrike/cl_dlls/GameUI.dll'
-$packs=Join-Path $publisher '250'
-$dirs=@('cstrike','cstrike/cl_dlls')
-$sourceFiles=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+$required='cstrike/resource/GameMenu.res'
+$packs=Join-Path $publisher 'menu-250'
 
 function Assert-Plain([IO.FileSystemInfo]$Entry) {
     $Entry.Refresh()
@@ -41,67 +41,42 @@ function Write-New([string]$Target,[byte[]]$Data) {
     try { $f.Write($Data,0,$Data.Length); $f.Flush($true) }
     finally { $f.Dispose() }
 }
-function Find-PackFiles([IO.DirectoryInfo]$Dir,[string]$Prefix) {
-    Assert-Plain $Dir
-    foreach ($item in $Dir.EnumerateFileSystemInfos()) {
-        Assert-Plain $item
-        $part=$item.Name
-        $name=$Prefix+$part
-        if ($name.Length -gt 150 -or $part -cnotmatch '\A[A-Za-z0-9_-][A-Za-z0-9_.-]{0,62}\z' -or
-            $part.EndsWith('.') -or $part.Contains('..') -or
-            $part -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)' -or
-            $part -match '(^|[_.-])(admin|private|credentials?|secret[s]?|api[-_]?key|token|passwords?|profile|config|autoexec|users?|players?)([_.-]|$)') {
-            throw "Unsafe path: $name"
-        }
-        if ($item -is [IO.DirectoryInfo]) {
-            if ($dirs -cnotcontains $name) { throw "Unexpected folder: $name" }
-            Find-PackFiles $item ($name+'/')
-            continue
-        }
-        if (!$required.Equals($name,[StringComparison]::Ordinal)) { throw "Only $required may be published. Found $name" }
-        if ($sourceFiles.ContainsKey($name)) { throw "Duplicate path: $name" }
-        $sourceFiles.Add($name,$item.FullName)
-    }
-}
-function Assert-Pe32([byte[]]$Data,[string]$Name) {
-    $bad="Invalid x86 PE32 module: $Name"
-    if ($Data.Length -lt 256 -or [BitConverter]::ToUInt16($Data,0) -ne 0x5A4D) { throw $bad }
-    $pe=[BitConverter]::ToInt32($Data,60)
-    if ($pe -lt 64 -or $pe -gt $Data.Length-120 -or
-        [BitConverter]::ToUInt32($Data,$pe) -ne 0x4550 -or
-        [BitConverter]::ToUInt16($Data,$pe+4) -ne 0x14c -or
-        [BitConverter]::ToUInt16($Data,$pe+24) -ne 0x10b) { throw $bad }
-    $count=[BitConverter]::ToUInt16($Data,$pe+6)
-    $opt=[BitConverter]::ToUInt16($Data,$pe+20)
-    $flags=[BitConverter]::ToUInt16($Data,$pe+22)
-    $hdr=[BitConverter]::ToUInt32($Data,$pe+84)
-    if ($count -lt 1 -or $count -gt 96 -or $opt -lt 96 -or
-        $pe+24+$opt+40*$count -gt $hdr -or $hdr -gt $Data.Length -or
-        ($flags -band 2) -eq 0 -or ([bool]($flags -band 0x2000) -ne $Name.EndsWith('.dll'))) { throw $bad }
-    for ($i=0;$i -lt $count;$i++) {
-        $s=$pe+24+$opt+40*$i
-        $size=[int64][BitConverter]::ToUInt32($Data,$s+16)
-        $offset=[int64][BitConverter]::ToUInt32($Data,$s+20)
-        if ($size -gt 0 -and ($offset -lt $hdr -or $offset+$size -gt $Data.Length)) { throw $bad }
-    }
-}
-
 if (!$InitOnly) {
     [void]$utf8.GetByteCount($Notes)
     if ([Text.Encoding]::UTF32.GetByteCount($Notes) -gt 960 -or $Notes -match '[\x00-\x1F\x7F-\x9F]') {
         throw 'Notes must be one line, up to 240 Unicode characters.'
     }
     $src=Get-Item -Force -LiteralPath $Source
-    if ($src -isnot [IO.DirectoryInfo]) { throw 'Source must be a folder of curated files.' }
-    Assert-Folder $src
-    $srcPath=$src.FullName.TrimEnd([char]92)+'\'
+    if ($src -isnot [IO.FileInfo] -or !$src.Name.Equals('GameMenu.res',[StringComparison]::Ordinal)) {
+        throw 'Source must be the file GameMenu.res.'
+    }
+    Assert-Folder $src.Directory
+    Assert-Plain $src
     $storePath=[IO.Path]::GetFullPath($publisher).TrimEnd([char]92)+'\'
-    if ($srcPath.StartsWith($storePath,[StringComparison]::OrdinalIgnoreCase) -or
-        $storePath.StartsWith($srcPath,[StringComparison]::OrdinalIgnoreCase)) {
+    if ($src.FullName.StartsWith($storePath,[StringComparison]::OrdinalIgnoreCase)) {
         throw 'Source must be separate from the publisher directory.'
     }
-    Find-PackFiles $src ''
-    if (!$sourceFiles.ContainsKey($required)) { throw "Required file missing: $required" }
+    $reader=$src.Open([IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    try {
+        $len=$reader.Length
+        if ($len -lt 1 -or $len -gt 65536) { throw 'GameMenu.res must be 1..65536 bytes.' }
+        $bytes=[byte[]]::new([int]$len)
+        $pos=0
+        while ($pos -lt $len) {
+            $n=$reader.Read($bytes,$pos,$bytes.Length-$pos)
+            if ($n -le 0) { throw 'Short read of GameMenu.res.' }
+            $pos+=$n
+        }
+    } finally { $reader.Dispose() }
+
+    $menu=$utf8.GetString($bytes)
+    if ($menu -cmatch '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]' -or
+        $menu -cnotmatch '\A\uFEFF?\s*"GameMenu"\s*\{' -or $menu -cnotmatch '\}\s*\z' -or
+        $menu -cnotmatch '"command"\s+"ConnectToRandomServer"' -or
+        $menu -cnotmatch '"command"\s+"OpenServerBrowser"') {
+        throw 'Expected the native TBClient GameMenu.res with quick play and server browser.'
+    }
+    $digest=Get-Sha256 $bytes
     $dest=Join-Path $packs "pack-$Revision"
 }
 Assert-Folder ([IO.DirectoryInfo]::new($publisher))
@@ -136,55 +111,17 @@ try {
     [void][IO.Directory]::CreateDirectory($packs)
     Assert-Folder ([IO.DirectoryInfo]::new($packs))
     if (Test-Path -LiteralPath $dest) { throw 'Pack already exists. Choose a fresh revision.' }
-    $names=[string[]]@($sourceFiles.Keys)
-    [Array]::Sort($names,[StringComparer]::Ordinal)
-    $items=[Collections.Generic.List[object]]::new()
-    $total=0L
     $staging=Join-Path $packs ('.building-'+[guid]::NewGuid().ToString('N'))
     $filesDir=Join-Path $staging 'files'
+    if (Test-Path -LiteralPath $staging) { throw 'Staging directory collision.' }
     [void][IO.Directory]::CreateDirectory($filesDir)
-    $written=@{}
-    foreach ($name in $names) {
-        $info=[IO.FileInfo]::new($sourceFiles[$name])
-        Assert-Folder $info.Directory
-        Assert-Plain $info
-        $reader=$info.Open([IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
-        try {
-            $len=$reader.Length
-            $total+=$len
-            if ($len -lt 1 -or $len -gt 32MB -or $total -gt 128MB) { throw "File or package size out of bounds: $name" }
-            $bytes=[byte[]]::new([int]$len)
-            $pos=0
-            while ($pos -lt $len) {
-                $n=$reader.Read($bytes,$pos,$bytes.Length-$pos)
-                if ($n -le 0) { throw "Short read: $name" }
-                $pos+=$n
-            }
-        } finally { $reader.Dispose() }
-        Assert-Pe32 $bytes $name
-        # An extra wrong-build check, independent of the signed channel. Scan
-        # the exact UTF-16LE bytes of the footer without assuming PE alignment.
-        $binary=[Text.Encoding]::GetEncoding(28591)
-        $footer=$binary.GetString([Text.Encoding]::Unicode.GetBytes('2.5.0  /  MODERN R'))
-        if ($binary.GetString($bytes).IndexOf($footer,[StringComparison]::Ordinal) -lt 0) {
-            throw 'The 2.5.0 Modern menu identifier is missing. Verify the GameUI.dll build.'
-        }
-        $digest=Get-Sha256 $bytes
-        if ($digest -in @('CB714E625F230AE16A557BBE194EDEF11F66D89F1E787212AB47D2E4361F85EA',
-                       '1C6783FCC71D7AB59CD8687E66681455DAE6892A6B7038A71BD35D5547E0C9E8')) {
-            throw 'This GameUI failed the 2.5.0 launch test. Compile and test another build.'
-        }
-        if (!$written.ContainsKey($digest)) {
-            Write-New (Join-Path $filesDir "$digest.bin") $bytes
-            $written[$digest]=$true
-        }
-        $items.Add([ordered]@{path=$name;size=$len;sha256=$digest})
-    }
+    Assert-Folder ([IO.DirectoryInfo]::new($filesDir))
+    Write-New (Join-Path $filesDir "$digest.bin") $bytes
     $manifest=[ordered]@{
-        channel='TBClient-Windows-250-v1'
+        channel='TBClient-Menu-250-v1'
         revision=$Revision
         notes=$Notes
-        files=$items.ToArray()
+        files=@([ordered]@{path=$required;size=$len;sha256=$digest})
     }
     $payload=$utf8.GetBytes((ConvertTo-Json -InputObject $manifest -Depth 6 -Compress))
     $signature=$rsa.SignData($payload,'SHA256')
@@ -199,7 +136,7 @@ try {
     [IO.Directory]::Move($staging,$dest)
     $staging=$null
     Write-Host "Ready: $dest"
-    Write-Host "Revision $Revision. $($items.Count) files, $total bytes, $($written.Count) unique blobs."
+    Write-Host "Revision $Revision. 1 file, $len bytes. GameMenu.res SHA256 $digest"
 } finally {
     if ($null -ne $blob) { [Array]::Clear($blob,0,$blob.Length) }
     if ($null -ne $rsa) { $rsa.Dispose() }

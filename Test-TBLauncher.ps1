@@ -1,13 +1,15 @@
 #requires -Version 5.1
 # Test the actual 2.5.0 launcher, using only an isolated per-run folder.
-# -PathsOnly and -LocalOnly never contact the server. No game is started.
+# -PathsOnly, -LocalOnly and -OfflineInstall never contact the server. No game is started.
 [CmdletBinding(DefaultParameterSetName='Published')]
 param(
     [Parameter(ParameterSetName='Published')]
     [Parameter(ParameterSetName='Local')]
+    [Parameter(ParameterSetName='Offline')]
     [ValidateRange(1,2147483647)][int]$Revision=1,
     [Parameter(Mandatory=$true,ParameterSetName='Paths')][switch]$PathsOnly,
     [Parameter(Mandatory=$true,ParameterSetName='Local')][switch]$LocalOnly,
+    [Parameter(Mandatory=$true,ParameterSetName='Offline')][switch]$OfflineInstall,
     [Parameter(Mandatory=$true,ParameterSetName='Missing')][switch]$ExpectNoRelease
 )
 Set-StrictMode -Version 2
@@ -15,12 +17,12 @@ $ErrorActionPreference='Stop'
 $exe=Join-Path $PSScriptRoot 'out-250\TBClient.exe'
 $base=[Environment]::GetFolderPath('LocalApplicationData')
 $key="$base\TBClientPublisher\tb-public.xml"
-$json="$base\TBClientPublisher\250\pack-$Revision\release.json"
+$json="$base\TBClientPublisher\menu-250\pack-$Revision\release.json"
 $stage="$base\TBLauncher-Test-250-$([guid]::NewGuid().ToString('N'))"
-$channel='TBClient-Windows-250-v1'
+$channel='TBClient-Menu-250-v1'
 $baseFile="$stage\tb-base-250.txt"
 $marker="$stage\tb-pack-revision.txt"
-$target="$stage\cstrike\cl_dlls\GameUI.dll"
+$target="$stage\cstrike\resource\GameMenu.res"
 $pin="$stage\tb-public.xml"
 function Assert-Path([string]$Path) {
     $item=Get-Item -LiteralPath $Path -Force
@@ -102,6 +104,26 @@ function Assert-RejectedBase {
     }
     throw 'Launcher accepted an incorrect or missing 2.5.0 marker.'
 }
+function Invoke-OfflineUpdate([byte[]]$Envelope,[byte[]]$Menu) {
+    $params=[object[]]::new(3)
+    $params[0]=$stage
+    $params[1]=$Envelope
+    $params[2]=$Menu
+    return $testInstall.Invoke($null,$params)
+}
+function Assert-RejectedUpdate([byte[]]$Envelope,[byte[]]$Menu) {
+    $rejected=$false
+    try { [void](Invoke-OfflineUpdate $Envelope $Menu) }
+    catch {
+        $reason=$_.Exception.GetBaseException()
+        if ($reason -isnot [IO.InvalidDataException] -and $reason -isnot [Security.Cryptography.CryptographicException]) { throw }
+        $rejected=$true
+    }
+    if (!$rejected -or [IO.File]::ReadAllText($marker) -ne '0' -or [IO.FileInfo]::new($target).Length -ne 0 -or
+        (Test-Path -LiteralPath "$stage\.tbpack-work")) {
+        throw 'Corrupt input was accepted or the launcher left changes behind.'
+    }
+}
 function Remove-TestRoot {
     Assert-Path $stage
     foreach ($f in @($pin,$marker,$baseFile)) { [IO.File]::Delete($f) }
@@ -110,6 +132,9 @@ function Remove-TestRoot {
 foreach ($f in @($exe,$key)) { Assert-Path $f }
 $bin=[IO.File]::ReadAllBytes($exe)
 $launcherAssembly=[Reflection.Assembly]::Load($bin)
+$updater=$launcherAssembly.GetType('TBClientLauncher.PackUpdater',$true)
+$feed=$updater.GetField('Feed',[Reflection.BindingFlags]'NonPublic,Static').GetRawConstantValue()
+if ($feed -cne 'https://gc.top-boost.net/tb/menu-250') { throw 'Rebuild the launcher for the isolated menu feed.' }
 $pe=[BitConverter]::ToInt32($bin,60)
 if ([BitConverter]::ToUInt16($bin,$pe+24+68) -ne 2) { throw 'Not a Windows GUI executable' }
 if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($key)) -cnotmatch '\A<RSAKeyValue><Modulus>[a-zA-Z0-9+/]{512}</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>\z') {
@@ -125,7 +150,17 @@ Assert-RejectedBase
 Assert-RejectedBase
 [IO.File]::WriteAllText($baseFile,$channel)
 $trust=New-TestTrust
-Write-Host '[OK] Missing and incorrect 2.5.0 markers rejected.'
+$resolve=$trust.GetType().GetMethod('Target',[Reflection.BindingFlags]'NonPublic,Instance')
+if ($resolve.Invoke($trust,[object[]]@('cstrike/resource/GameMenu.res')) -cne $target) { throw 'Unexpected menu destination.' }
+foreach ($denied in @('cstrike/cl_dlls/GameUI.dll','cstrike.exe','cstrike/resource/../GameMenu.res','cstrike/resource/gamemenu.res')) {
+    try { [void]$resolve.Invoke($trust,[object[]]@($denied)) }
+    catch {
+        if ($_.Exception.GetBaseException() -is [IO.InvalidDataException]) { continue }
+        throw
+    }
+    throw "Forbidden path accepted: $denied"
+}
+Write-Host '[OK] Menu feed and isolated marker checked. Only GameMenu.res allowed.'
 if ($PathsOnly) { Remove-TestRoot; return }
 if ($ExpectNoRelease) {
     if ((Invoke-TestGui) -ne 3 -or [IO.File]::ReadAllText($marker) -ne '0' -or
@@ -153,7 +188,8 @@ try {
 } finally { $rsa.Dispose() }
 $pack=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($bytes))
 if ($pack.channel -cne $channel -or $pack.revision -ne $Revision -or
-    $pack.files.Count -ne 1 -or $pack.files[0].path -cne 'cstrike/cl_dlls/GameUI.dll') {
+    $pack.files.Count -ne 1 -or $pack.files[0].path -cne 'cstrike/resource/GameMenu.res' -or
+    $pack.files[0].size -lt 1 -or $pack.files[0].size -gt 65536) {
     throw 'Incorrect local 2.5.0 release'
 }
 $blob=Join-Path ([IO.Path]::GetDirectoryName($json)) ('files\'+$pack.files[0].sha256+'.bin')
@@ -165,12 +201,31 @@ if ([IO.FileInfo]::new($blob).Length -ne $pack.files[0].size -or
 Write-Host "[OK] Windows GUI, compiled 2.5.0 verifier, local signature, size and hash. Revision $Revision."
 if ($LocalOnly) { Remove-TestRoot; return }
 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-[IO.File]::WriteAllText($target,'placeholder')
+[IO.File]::WriteAllBytes($target,[byte[]]@())
+if ($OfflineInstall) {
+    $testInstall=$updater.GetMethod('TestInstall',[Reflection.BindingFlags]'NonPublic,Static')
+    if (!$testInstall) { throw 'Rebuild the current launcher first.' }
+    $envelope=[IO.File]::ReadAllBytes($json)
+    $menu=[IO.File]::ReadAllBytes($blob)
+    $badSignature=[Convert]::FromBase64String($envData.signature)
+    $badSignature[0]=$badSignature[0] -bxor 1
+    $invalid=@{payload=$envData.payload; signature=[Convert]::ToBase64String($badSignature)}
+    $badEnvelope=[Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $invalid -Compress))
+    Assert-RejectedUpdate $badEnvelope $menu
+    $badMenu=$menu.Clone()
+    $badMenu[0]=$badMenu[0] -bxor 1
+    Assert-RejectedUpdate $envelope $badMenu
+    Write-Host '[OK] Invalid signature and corrupt menu rejected. Original files intact.'
+}
 foreach ($round in @(1,2)) {
-    $code=Invoke-TestGui
-    if ($code -ne 0) {
-        Write-Host "For the launcher error open: $exe --check --game $stage"
-        throw "TBClient.exe exited with code $code"
+    if ($OfflineInstall) {
+        if ((Invoke-OfflineUpdate $envelope $menu) -ne $Revision) { throw 'Incorrect offline revision.' }
+    } else {
+        $code=Invoke-TestGui
+        if ($code -ne 0) {
+            Write-Host "For the launcher error open: $exe --check --game $stage"
+            throw "TBClient.exe exited with code $code"
+        }
     }
     if ([IO.File]::ReadAllText($marker) -ne [string]$Revision -or (Test-Path -LiteralPath "$stage\.tbpack-work")) {
         throw 'Revision mismatch or incomplete transaction. Check the published pack.'
@@ -181,12 +236,24 @@ foreach ($round in @(1,2)) {
         Assert-Path $path
         if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.sha256) { throw 'Package hash mismatch' }
     }
-    if ($round -eq 1) { $stamp=[IO.File]::GetLastWriteTimeUtc($target); Write-Host '[OK] Download, signature, replacement and hashes.' }
-    elseif ($stamp -ne [IO.File]::GetLastWriteTimeUtc($target)) { throw 'Same revision unexpectedly replaced GameUI.dll' }
+    if ($round -eq 1) {
+        [IO.File]::SetLastWriteTimeUtc($target,[DateTime]::UtcNow.AddDays(-1))
+        $stamp=[IO.File]::GetLastWriteTimeUtc($target)
+        Write-Host '[OK] Menu signature, replacement, revision and hash.'
+    }
+    elseif ($stamp -ne [IO.File]::GetLastWriteTimeUtc($target)) { throw 'Same revision unexpectedly replaced GameMenu.res' }
 }
 Write-Host '[OK] Second run kept current files.'
 [IO.File]::WriteAllText($marker,'invalid')
-if ((Invoke-TestGui) -ne 1 -or [IO.File]::ReadAllText($marker) -ne 'invalid') { throw 'Expected invalid revision to block updating' }
+if ($OfflineInstall) {
+    $rejected=$false
+    try { [void](Invoke-OfflineUpdate $envelope $menu) }
+    catch {
+        if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]) { throw }
+        $rejected=$true
+    }
+} else { $rejected=(Invoke-TestGui) -eq 1 }
+if (!$rejected -or [IO.File]::ReadAllText($marker) -ne 'invalid') { throw 'Expected invalid revision to block updating' }
 Write-Host '[OK] Broken revision was rejected. No game was started.'
 Assert-Path $stage
 foreach ($file in $pack.files) { [IO.File]::Delete([IO.Path]::GetFullPath((Join-Path $stage $file.path))) }

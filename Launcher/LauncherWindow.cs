@@ -12,7 +12,7 @@ using System.Windows.Forms;
 
 namespace TBClientLauncher
 {
-    internal sealed class LauncherWindow : Form
+    internal sealed partial class LauncherWindow : Form
     {
         const int W=746, H=414, Horizon=218;
         readonly Options opt;
@@ -50,7 +50,7 @@ namespace TBClientLauncher
             using (var g=CreateGraphics())
             {
                 Size size=Screen.FromControl(this).WorkingArea.Size;
-                zoom=Math.Max(0.5f, Math.Min(g.DpiX/96f,Math.Min((size.Width-12f)/W,(size.Height-12f)/H)));
+                zoom=Math.Max(0.5f, Math.Min(g.DpiX/96f,Math.Min((size.Width-12f)/W,(size.Height-12f)/(opt.Check?H:MenuHeight))));
             }
             ClientSize=new Size(Px(W),Px(H));
             art=new Bitmap(Px(W),Px(Horizon));
@@ -177,11 +177,11 @@ namespace TBClientLauncher
                 if (!opt.Probe && !File.Exists(Path.Combine(opt.Game,"cstrike.exe")))
                     throw new FileNotFoundException("В папке игры нет cstrike.exe. Проверь установку TBClient.");
                 if (unpublished)
-                    ShowStatus("Запускаем игру","Установлена ревизия "+revision+". В канале 2.5.0 пока нет доступного выпуска.",1);
+                    ShowStatus("Меню установлено","Ревизия "+revision+". В канале 2.5.0 пока нет доступного выпуска.",1);
                 else if (offline)
-                    ShowStatus("Обновление пропущено","Запускаем установленную версию. Повторим проверку при следующем запуске.",0);
+                    ShowStatus("Доступна локальная версия","Повторим проверку обновлений при следующем запуске.",0);
                 else
-                    ShowStatus(opt.Check?"Версия актуальна":"Запускаем игру","TBClient 2.5.0   ·   Ревизия "+revision,1);
+                    ShowStatus("Версия актуальна","TBClient 2.5.0   ·   Ревизия "+revision,1);
                 if (opt.Check)
                 {
                     Result=0;
@@ -189,17 +189,12 @@ namespace TBClientLauncher
                     else { stopButton.Text="Закрыть"; AcceptButton=stopButton; }
                     return;
                 }
-                int wait=offline?1600:Math.Max(460,1050-(int)start.ElapsedMilliseconds);
+                int wait=Math.Max(250,850-(int)start.ElapsedMilliseconds);
                 await Task.Delay(wait,cancel.Token);
                 cancel.Token.ThrowIfCancellationRequested();
                 Program.CheckIdle();
-                SetBlocked(true);
-                player.Prepare(this);
-                Program.CheckIdle();
-                GameProcess=player.Start();
-                if (GameProcess==null) throw new InvalidOperationException("Не удалось открыть cstrike.exe.");
-                Result=0;
-                Finish();
+                player.CheckNativeMenu();
+                ShowServers();
             }
             catch (OperationCanceledException) { Result=2; Finish(); }
             catch (Exception ex)
@@ -222,7 +217,7 @@ namespace TBClientLauncher
         void Finish() { closing=true; Close(); }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { clock.Dispose(); if (art!=null) art.Dispose(); }
+            if (disposing) { StopServers(); clock.Dispose(); if (art!=null) art.Dispose(); }
             base.Dispose(disposing);
         }
 
@@ -247,6 +242,7 @@ namespace TBClientLauncher
             g.ScaleTransform(zoom,zoom);
             g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             g.SmoothingMode=SmoothingMode.AntiAlias;
+            if (choosing) { PaintServers(g); return; }
             Color current=failed?Rgb(255,104,83):ratio>=1?Rgb(95,220,164):accent;
             Label(g,heading,31,238,W-158,38,23,text,true,false);
             Label(g,detail,32,276,W-62,26,14,dim,false,false);

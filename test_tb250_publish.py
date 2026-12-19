@@ -37,28 +37,32 @@ class FeedTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.state = self.root / 'private'
-        self.dst = self.root / 'public/tb/releases-250'
+        self.dst = self.root / 'public/tb/menu-250'
         self.live = self.dst / 'release.json'
         self.original = self.root / 'public/tb/releases/release.json'
         self.original.parent.mkdir(parents=True)
         self.original.write_bytes(b'untouched')
+        self.legacy = self.root / 'public/tb/releases-250/release.json'
+        self.legacy.parent.mkdir()
+        self.legacy.write_bytes(b'untouched')
         pin = self.root / feed.PIN
         pin.parent.mkdir(parents=True)
         pin.write_bytes(self.xml)
         self.pack = self.root / 'pack-1'
-        self.data = b'MZ-test-blob'
+        self.data = Path(__file__).with_name('Native250').joinpath('GameMenu.res').read_bytes()
         self.sha = feed.digest(self.data)
         self.blob = self.pack / 'files' / (self.sha + '.bin')
         self.blob.parent.mkdir(parents=True)
         self.blob.write_bytes(self.data)
-        self.entry = dict(path=feed.GAMEUI, size=len(self.data), sha256=self.sha)
+        self.entry = dict(path='cstrike/resource/GameMenu.res', size=len(self.data), sha256=self.sha)
         self.raw = self.sign()
 
     def tearDown(self):
         self.assertEqual(self.original.read_bytes(), b'untouched')
+        self.assertEqual(self.legacy.read_bytes(), b'untouched')
 
     def sign(self, **changes):
-        doc = dict(channel='TBClient-Windows-250-v1', revision=1, notes='Меню', files=[self.entry])
+        doc = dict(channel='TBClient-Menu-250-v1', revision=1, notes='Меню', files=[self.entry])
         doc.update(changes)
         payload = json.dumps(doc).encode()
         sig = subprocess.check_output(['openssl', 'dgst', '-sha256', '-sign', self.key], input=payload)
@@ -70,16 +74,38 @@ class FeedTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             feed.release(self.root, self.pack, feed.digest(self.xml), write, self.state)
 
-    def test_previous_crashing_ui_is_never_released(self):
-        for broken in ('CB714E625F230AE16A557BBE194EDEF11F66D89F1E787212AB47D2E4361F85EA',
-                       '1C6783FCC71D7AB59CD8687E66681455DAE6892A6B7038A71BD35D5547E0C9E8'):
-            self.entry['sha256'] = broken.lower()
-            self.sign(revision=17)
-            for mode in (False, True):
-                with self.assertRaisesRegex(ValueError, 'crashes at startup'):
-                    self.publish(mode)
+    def test_only_menu_resource_is_allowed(self):
+        for path in ('cstrike/cl_dlls/GameUI.dll', 'cstrike/resource/GameMenu.dll',
+                     'cstrike/resource/../GameMenu.res', 'cstrike/resource/GameMenu.res.exe'):
+            with self.subTest(path=path):
+                self.sign(files=[dict(self.entry, path=path)])
+                for mode in (False, True):
+                    with self.assertRaisesRegex(ValueError, 'Only GameMenu'):
+                        self.publish(mode)
         self.assertFalse(self.dst.exists())
         self.assertFalse(self.state.exists())
+
+    def test_binary_renamed_as_menu_and_incomplete_menu(self):
+        for data in [b'MZ\x00\x00', self.data.replace(b'ConnectToRandomServer', b''),
+                     self.data.replace(b'OpenServerBrowser', b'')]:
+            entry = dict(self.entry, sha256=feed.digest(data), size=len(data))
+            (self.blob.parent / (entry['sha256'] + '.bin')).write_bytes(data)
+            self.sign(files=[entry])
+            with self.assertRaisesRegex(ValueError, 'Expected native GameMenu'):
+                self.publish()
+        self.assertFalse(self.dst.exists())
+
+    def test_size_boundary(self):
+        data = self.data.ljust(65536)
+        entry = dict(self.entry, sha256=feed.digest(data), size=len(data))
+        (self.blob.parent / (entry['sha256'] + '.bin')).write_bytes(data)
+        self.sign(files=[entry])
+        self.publish(False)
+        for size in (0, 65537):
+            self.sign(files=[dict(entry, size=size)])
+            with self.assertRaisesRegex(ValueError, 'digest or size'):
+                self.publish()
+        self.assertFalse(self.dst.exists())
 
     def test_check_publish_monotonic_and_reuse(self):
         self.publish(False)
@@ -122,7 +148,8 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(self.live.read_bytes(), newer)
 
     def test_signed_but_wrong(self):
-        for changes in [dict(channel='TBClient-Windows-v1'), dict(revision=True), dict(revision=0),
+        for changes in [dict(channel='TBClient-Windows-v1'), dict(channel='TBClient-Windows-250-v1'),
+                        dict(revision=True), dict(revision=0),
                         dict(files=[self.entry] * 2), dict(files=[dict(self.entry, path='cstrike.exe')]),
                         dict(files=[dict(self.entry, sha256='../wrong')]), dict(extra='x')]:
             with self.subTest(changes=changes):

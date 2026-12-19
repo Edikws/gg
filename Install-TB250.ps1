@@ -4,6 +4,7 @@
 param(
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Source,
     [ValidateRange(1,2147483647)][int]$Revision=1,
+    [switch]$ReplacePilot,
     [switch]$CheckOnly
 )
 Set-StrictMode -Version Latest
@@ -11,9 +12,9 @@ $ErrorActionPreference='Stop'
 $local=[Environment]::GetFolderPath('LocalApplicationData')
 $dest="$local\TBClient-Test-250"
 $store="$local\TBClientPublisher"
-$pack="$store\250\pack-$Revision"
-$compiled="$PSScriptRoot\upstream-250\out\bin\Release\cstrike\cl_dlls\GameUI.dll"
-$channel='TBClient-Windows-250-v1'
+$pack="$store\menu-250\pack-$Revision"
+$compiled="$PSScriptRoot\Native250\GameMenu.res"
+$channel='TBClient-Menu-250-v1'
 $ui='cstrike\cl_dlls\GameUI.dll'
 $original='37bbbbb150caf203045150fc61ee403321be5384d09f38ea1b6c1fa16dd4ed88'
 
@@ -66,6 +67,40 @@ function Copy-GameTree([IO.DirectoryInfo]$From,[string]$To) {
         }
     }
 }
+function Assert-Pilot {
+    Assert-Parents ([IO.DirectoryInfo]::new($dest))
+    foreach ($file in 'tb-base-250.txt','tb-pack-revision.txt') {
+        Assert-Plain ([IO.FileInfo]::new("$dest\$file"))
+    }
+    if ([IO.File]::ReadAllText("$dest\tb-base-250.txt").TrimEnd([char[]]@(13,10)) -cne 'TBClient-Windows-250-v1' -or
+        [IO.File]::ReadAllText("$dest\tb-pack-revision.txt").TrimEnd([char[]]@(13,10)) -cne '1' -or
+        (Test-Path -LiteralPath "$dest\.tbpack-work") -or
+        (Get-Digest "$dest\tb-public.xml") -ne $pin -or
+        (Get-Digest "$dest\$ui") -ne 'CB714E625F230AE16A557BBE194EDEF11F66D89F1E787212AB47D2E4361F85EA' -or
+        (Get-Digest "$dest\cstrike.exe") -ne (Get-Digest "$($src.FullName)\cstrike.exe")) {
+        throw 'Expected only the failed 2.5.0 pilot revision 1. Existing game preserved.'
+    }
+}
+function Install-Overlay([IO.DirectoryInfo]$Folder,[string]$Where) {
+    Assert-Plain $Folder
+    Assert-Parents ([IO.DirectoryInfo]::new($Where))
+    foreach ($entry in $Folder.EnumerateFileSystemInfos()) {
+        Assert-Plain $entry
+        $to=Join-Path $Where $entry.Name
+        if ($entry -is [IO.DirectoryInfo]) {
+            # Every destination directory was prepared locally from the clean archive.
+            Install-Overlay $entry $to
+        } else {
+            if ($entry.Extension -notin '.res','.vdf','.txt','.tga') { throw "Unexpected overlay: $entry" }
+            if (Test-Path -LiteralPath $to) {
+                Assert-Plain ([IO.FileInfo]::new($to))
+                [IO.File]::SetAttributes($to,[IO.FileAttributes]::Normal)
+            }
+            [IO.File]::Copy($entry.FullName,$to,$true)
+            if ((Get-Digest $to) -ne (Get-Digest $entry.FullName)) { throw "Overlay copy error: $to" }
+        }
+    }
+}
 function Assert-Closed {
     if (Get-Process cstrike,TBClient -ErrorAction SilentlyContinue) { throw 'Close TBClient and cstrike first.' }
 }
@@ -84,19 +119,24 @@ $builtHash=Get-Digest $compiled
 $pin=Get-Digest "$store\tb-public.xml"
 Write-Host '[OK] Source matches 2.5.0. The original folder will stay unchanged.'
 if (!$CheckOnly) {
-    if (Test-Path -LiteralPath $dest) { throw "Test copy exists. Nothing overwritten: $dest" }
     Assert-Closed
+    if (Test-Path -LiteralPath $dest) {
+        if (!$ReplacePilot) { throw "Test copy exists. Nothing overwritten: $dest" }
+        Assert-Pilot
+    }
+    if ([IO.DriveInfo]::new($local.Substring(0,3)).AvailableFreeSpace -lt 950MB) { throw 'Allow 1 GiB for the separate game copy.' }
 }
 & "$PSScriptRoot\Build-TBLauncher.ps1"
+& "$PSScriptRoot\server_tests\Test-ServerFeed.ps1" -Root $PSScriptRoot
 if (!(Test-Path -LiteralPath $pack)) {
     if ($CheckOnly) { throw 'No signed pack yet. Prepare the pack first.' }
     & "$PSScriptRoot\Prepare-TBPack.ps1" -Revision $Revision
 }
 # Run the compiled verifier even when resuming a previous interrupted installation.
-& "$PSScriptRoot\Test-TBLauncher.ps1" -LocalOnly -Revision $Revision
+& "$PSScriptRoot\Test-TBLauncher.ps1" -OfflineInstall -Revision $Revision
 $blob="$pack\files\$($builtHash.ToLowerInvariant()).bin"
 if (!(Test-Path -LiteralPath $blob) -or (Get-Digest $blob) -ne $builtHash) {
-    throw "Local package does not match the compiled menu. Use a new -Revision."
+    throw "Local package does not match the native menu. Use a new -Revision."
 }
 $outer=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText("$pack\release.json"))
 $inner=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($outer.payload)))
@@ -116,18 +156,35 @@ if (![IO.File]::Exists("$staging\tb-collector.enabled")) {
     [IO.File]::WriteAllBytes("$staging\tb-collector.enabled",[byte[]]@())
 }
 & "$PSScriptRoot\background.ps1" -Stage $staging
-& "$PSScriptRoot\modern-art.ps1" -Stage $staging
 & "$PSScriptRoot\theme.ps1" -Stage $staging
-[IO.File]::SetAttributes("$staging\$ui",[IO.FileAttributes]::Normal)
-[IO.File]::Copy($blob,"$staging\$ui",$true)
-if ((Get-Digest "$staging\$ui") -ne $builtHash -or
+$overlay="$local\tb250-overlay-$([guid]::NewGuid().ToString('N'))"
+& "$PSScriptRoot\Native250\New-TB250Resources.ps1" -Source $staging -Output $overlay -ShowMenuFirst
+Install-Overlay ([IO.DirectoryInfo]::new("$overlay\cstrike")) "$staging\cstrike"
+if ((Get-Digest "$staging\$ui") -ne $original -or
+    (Get-Digest "$staging\cstrike\resource\GameMenu.res") -ne $builtHash -or
     (Get-Digest "$staging\tb-public.xml") -ne $pin -or
     (Get-Digest "$($src.FullName)\$ui") -ne $original -or
     (Get-Digest "$staging\cstrike.exe") -ne (Get-Digest "$($src.FullName)\cstrike.exe")) {
-    throw 'Final verification failed. No shortcut created.'
+    throw 'Final verification failed. No game directory was replaced.'
 }
 Assert-Closed
-[IO.Directory]::Move($staging,$dest)
-Write-Host "[OK] TBClient 2.5.0 revision $Revision. GameUI $($builtHash.Substring(0,16))"
-& "$PSScriptRoot\Build-TBLauncher.ps1" -ShortcutOnly
+$backup=$null
+if (Test-Path -LiteralPath $dest) {
+    if (!$ReplacePilot) { throw 'Target appeared during setup.' }
+    Assert-Pilot
+    $backup="$local\TB250-before-native-$([guid]::NewGuid().ToString('N'))"
+    [IO.Directory]::Move($dest,$backup)
+    Write-Host "[OK] Pilot backup: $backup"
+}
+$activated=$false
+try {
+    [IO.Directory]::Move($staging,$dest)
+    $activated=$true
+    & "$PSScriptRoot\Build-TBLauncher.ps1" -ShortcutOnly
+} catch {
+    if ($activated) { [IO.Directory]::Move($dest,$staging) }
+    if ($backup -and !(Test-Path -LiteralPath $dest)) { [IO.Directory]::Move($backup,$dest) }
+    throw
+}
+Write-Host "[OK] TBClient 2.5.0 native menu revision $Revision. Original GameUI 37BBBBB150CAF203"
 Write-Host '[OK] Original game unchanged. No release published. No game launched.'

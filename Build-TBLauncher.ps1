@@ -41,7 +41,7 @@ function New-TBDesktopShortcut([string]$Launcher) {
     foreach ($name in @('cstrike.exe','tb-public.xml','tb-pack-revision.txt','tb-base-250.txt')) {
         Assert-File (Join-Path $game $name)
     }
-    if ([IO.File]::ReadAllText("$game\tb-base-250.txt").TrimEnd([char[]]@(13,10)) -cne 'TBClient-Windows-250-v1') {
+    if ([IO.File]::ReadAllText("$game\tb-base-250.txt").TrimEnd([char[]]@(13,10)) -cne 'TBClient-Menu-250-v1') {
         throw 'Incorrect TBClient 2.5.0 installation marker.'
     }
     $leaf='TBClient 2.5 - Play.lnk'
@@ -197,7 +197,7 @@ Assert-Folder $PSScriptRoot
 $src="$PSScriptRoot\Launcher"
 $manifest="$src\app.manifest"
 Assert-File $manifest
-$inputs=@('TBClient.cs','LauncherWindow.cs','PackTrust.cs','PackUpdater.cs','PlayerSession.cs')
+$inputs=@('TBClient.cs','LauncherWindow.cs','ServerWindow.cs','ServerFeed.cs','PackTrust.cs','PackUpdater.cs','PlayerSession.cs')
 $windir=[Environment]::GetFolderPath('Windows')
 $framework="$windir\Microsoft.NET\Framework64\v4.0.30319"
 if (![IO.File]::Exists("$framework\csc.exe")) { $framework="$windir\Microsoft.NET\Framework\v4.0.30319" }

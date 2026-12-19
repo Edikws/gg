@@ -1,4 +1,4 @@
-"""Publish one signed GameUI.dll to TBClient's isolated 2.5.0 feed on Ubuntu.
+"""Publish one signed GameMenu.res to TBClient's isolated 2.5.0 feed on Ubuntu.
 Run as root with --check /root/pack-N, then --publish /root/pack-N.
 The signing key never leaves the Windows publisher.
 """
@@ -16,15 +16,10 @@ import subprocess
 import sys
 import tempfile
 
-CHANNEL = 'TBClient-Windows-250-v1'
-GAMEUI = 'cstrike/cl_dlls/GameUI.dll'
-# Reproduced 0xC0000005 with this module alone in the original 2.5.0 game.
-BROKEN_UI = frozenset({
-    'cb714e625f230ae16a557bbe194edef11f66d89f1e787212ab47d2e4361f85ea',
-    '1c6783fcc71d7ab59cd8687e66681455dae6892a6b7038a71bd35d5547e0c9e8',
-})
+CHANNEL = 'TBClient-Menu-250-v1'
+MENU = 'cstrike/resource/GameMenu.res'
 JOURNAL = Path('/opt/tbadmin-releases-v1/journal.json')
-STATE = Path('/opt/tbadmin-releases-250-v1')
+STATE = Path('/opt/tbadmin-menu-250-v1')
 PIN = 'storage/framework/tbpack-public.xml'
 
 
@@ -104,9 +99,9 @@ def manifest(raw, key):
     require(type(doc['files']) is list and len(doc['files']) == 1, 'Expected one file')
     item = doc['files'][0]
     require(type(item) is dict and item.keys() == {'path', 'sha256', 'size'} and
-            item['path'] == GAMEUI, 'Only GameUI.dll is allowed')
+            item['path'] == MENU, 'Only GameMenu.res is allowed')
     require(isinstance(item['sha256'], str) and re.fullmatch('[a-f0-9]{64}', item['sha256'])
-            and type(item['size']) is int and 1 <= item['size'] <= 33554432, 'Invalid digest or size')
+            and type(item['size']) is int and 1 <= item['size'] <= 65536, 'Invalid digest or size')
     return revision, item['sha256'], item['size']
 
 
@@ -142,11 +137,16 @@ def release(root, pack, pin, publish, state=STATE):
     key = public_der(read(root / PIN, 583), pin)
     raw = read(pack / 'release.json')
     revision, sha, size = manifest(raw, key)
-    require(sha not in BROKEN_UI, 'This GameUI crashes at startup. Build and test another revision.')
     binary = read(pack / 'files' / (sha + '.bin'), size)
-    require(len(binary) == size and digest(binary) == sha, 'GameUI.dll hash or size differs')
+    require(len(binary) == size and digest(binary) == sha, 'GameMenu.res hash or size differs')
+    menu = binary.decode('utf-8-sig')
+    require(not re.search(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', menu) and
+            re.match(r'\s*"GameMenu"\s*\{', menu) and menu.rstrip().endswith('}') and
+            re.search(r'"command"\s+"ConnectToRandomServer"', menu) and
+            re.search(r'"command"\s+"OpenServerBrowser"', menu),
+            'Expected native GameMenu.res with quick play and server browser')
     parent = root / 'public/tb'
-    feed = parent / 'releases-250'
+    feed = parent / 'menu-250'
     live = feed / 'release.json'
     blob = feed / 'files' / (sha + '.bin')
     latest = state / 'latest.json'
@@ -169,7 +169,7 @@ def release(root, pack, pin, publish, state=STATE):
         if blob.exists():
             require(read(blob, size) == binary, 'Existing public blob is damaged')
         require(shutil.disk_usage(parent).free > 2**31 + size, 'Keep 2 GiB free on the VDS')
-        print(f'Verified {CHANNEL} revision {revision}, {size} bytes, GameUI {sha[:16].upper()}')
+        print(f'Verified {CHANNEL} revision {revision}, {size} bytes, GameMenu {sha[:16].upper()}')
         if not publish:
             print('Check OK. No changes.')
             return
@@ -181,7 +181,7 @@ def release(root, pack, pin, publish, state=STATE):
             atomic(blob, binary, create=True)
         atomic(latest, raw, mode=0o600)
         atomic(live, raw)
-        print('Published https://gc.top-boost.net/tb/releases-250/release.json')
+        print('Published https://gc.top-boost.net/tb/menu-250/release.json')
     finally:
         os.close(lock)
 

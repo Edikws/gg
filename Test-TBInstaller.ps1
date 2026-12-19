@@ -80,7 +80,7 @@ function Assert-TBPayload([string]$RevisionHash) {
     if ([IO.Directory]::GetFileSystemEntries($payload).Length -ne 4) { throw 'Unexpected install contents' }
     if ((Get-TBFileHash "$payload\TBClient.exe") -ne $exeHash) { throw 'Launcher SHA-256 mismatch' }
     if ((Get-TBFileHash "$payload\tb-public.xml") -ne $keyHash) { throw 'Public key SHA-256 mismatch' }
-    if ([IO.File]::ReadAllText("$payload\tb-base-250.txt").Trim() -cne 'TBClient-Windows-250-v1') { throw 'Base marker mismatch' }
+    if ([IO.File]::ReadAllText("$payload\tb-base-250.txt").Trim() -cne 'TBClient-Menu-250-v1') { throw 'Base marker mismatch' }
     if ((Get-TBFileHash $counter) -ne $RevisionHash) { throw 'Revision marker mismatch' }
 }
 

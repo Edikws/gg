@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 if ([IO.Path]::GetDirectoryName($Stage) -ne [Environment]::GetFolderPath('LocalApplicationData') -or
     [IO.Path]::GetFileName($Stage) -cnotmatch '\Atb250-[a-f0-9]{32}\z' -or
     ![IO.File]::Exists("$Stage\cstrike.exe") -or
-    [IO.File]::ReadAllText("$Stage\tb-base-250.txt") -cne 'TBClient-Windows-250-v1') {
+    [IO.File]::ReadAllText("$Stage\tb-base-250.txt") -cne 'TBClient-Menu-250-v1') {
     throw 'Use Install-TB250.ps1 for a fresh test installation.'
 }
 $root = $Stage

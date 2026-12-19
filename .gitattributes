@@ -1,3 +1,4 @@
 modern-250.patch text eol=lf
 upgrade-250.patch text eol=lf
 upgrade-250-init.patch text eol=lf
+Native250/GameMenu.res text eol=lf

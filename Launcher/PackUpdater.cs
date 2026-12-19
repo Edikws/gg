@@ -23,7 +23,7 @@ namespace TBClientLauncher
     // The caller holds the launcher mutex. Run on a worker thread before starting the game.
     internal sealed class PackUpdater
     {
-        private const string Feed = "https://gc.top-boost.net/tb/releases-250";
+        private const string Feed = "https://gc.top-boost.net/tb/menu-250";
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private readonly string root, work, pending, counter;
         private readonly byte[] entropy;
@@ -44,6 +44,35 @@ namespace TBClientLauncher
 
         public int Run(bool checkOnly)
         {
+            return RunCore(checkOnly, Receive);
+        }
+
+        // Invoked only by Test-TBLauncher.ps1. Supply bytes instead of using HTTPS,
+        // retaining all production signature, channel, path, digest and recovery checks.
+        internal static int TestInstall(string folder, byte[] envelope, byte[] menu)
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string full = Path.GetFullPath(folder);
+            if (String.IsNullOrEmpty(local) ||
+                !String.Equals(Path.GetDirectoryName(full), local, StringComparison.OrdinalIgnoreCase) ||
+                !Regex.IsMatch(Path.GetFileName(full), @"\ATBLauncher-Test-250-[0-9a-f]{32}\z") ||
+                File.Exists(Path.Combine(full, "cstrike.exe")))
+                throw new InvalidOperationException("Required an isolated launcher test folder.");
+            if (envelope == null || envelope.Length > 131072 || menu == null ||
+                menu.Length == 0 || menu.Length > PackTrust.MaxMenuSize)
+                throw new InvalidDataException("Invalid test input size.");
+            var updater = new PackUpdater(full, null, CancellationToken.None);
+            return updater.RunCore(true, delegate(PackEntry entry, Stream output, long offset, long total)
+            {
+                byte[] bytes = entry == null ? envelope : menu;
+                if (entry != null && bytes.Length != entry.Size)
+                    throw new InvalidDataException("Incorrect menu size.");
+                output.Write(bytes, 0, bytes.Length);
+            });
+        }
+
+        private int RunCore(bool checkOnly, Action<PackEntry, Stream, long, long> receive)
+        {
             // A missing trust root, invalid counter or unresolved transaction always blocks launch.
             trust = new PackTrust(root);
             Recover();
@@ -53,11 +82,10 @@ namespace TBClientLauncher
                 cancel.ThrowIfCancellationRequested();
                 ClearStage();
                 progress("check", "", 0, 0);
-                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
                 byte[] envelope;
                 using (var buffer = new MemoryStream())
                 {
-                    Receive(null, buffer, 0, 0);
+                    receive(null, buffer, 0, 0);
                     envelope = buffer.ToArray();
                 }
                 cancel.ThrowIfCancellationRequested();
@@ -66,7 +94,7 @@ namespace TBClientLauncher
                 if (pack.Revision < current) throw new InvalidDataException("Сервер предложил устаревшую ревизию.");
                 if (pack.Revision > current)
                 {
-                    Install(pack, envelope, current);
+                    Install(pack, envelope, current, receive);
                     current = pack.Revision;
                 }
                 progress("current", Number(current), 0, 0);
@@ -160,6 +188,7 @@ namespace TBClientLauncher
             bool manifest = entry == null;
             int limit = manifest ? 131072 : entry.Size;
             string url = Feed + (manifest ? "/release.json" : "/files/" + entry.Sha256 + ".bin");
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             var request = WebRequest.CreateHttp(url);
             request.AllowAutoRedirect = false;
             request.Timeout = 6000;
@@ -210,11 +239,11 @@ namespace TBClientLauncher
             if (!manifest && output.Length != limit) throw new EndOfStreamException("Файл загружен не полностью.");
         }
 
-        private void Install(PackManifest pack, byte[] envelope, int current)
+        private void Install(PackManifest pack, byte[] envelope, int current,
+            Action<PackEntry, Stream, long, long> receive)
         {
             var old = new string[pack.Files.Count];
             var changed = new List<int>();
-            var downloaded = new Dictionary<string, string>(StringComparer.Ordinal);
             long total = 0;
             for (int i = 0; i < old.Length; i++)
             {
@@ -235,20 +264,10 @@ namespace TBClientLauncher
                 cancel.ThrowIfCancellationRequested();
                 PackEntry entry = pack.Files[i];
                 string path = Stage("new-" + Number(i));
-                string copy;
                 progress("download", entry.Path, done, total);
                 using (var output = CreateNew(path))
                 {
-                    if (downloaded.TryGetValue(entry.Sha256, out copy))
-                    {
-                        if (!trust.Exists(copy, false)) throw new IOException("Потерян временный файл.");
-                        using (var input = File.OpenRead(copy)) input.CopyTo(output);
-                    }
-                    else
-                    {
-                        Receive(entry, output, done, total);
-                        downloaded.Add(entry.Sha256, path);
-                    }
+                    receive(entry, output, done, total);
                     output.Flush(true);
                 }
                 VerifyFile(path, entry);
