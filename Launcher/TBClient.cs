@@ -10,8 +10,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("TBClient 2.5.0 • TOP-BOOST.NET")]
 [assembly: AssemblyCompany("TOP-BOOST.NET")]
 [assembly: AssemblyProduct("TBClient 2.5.0")]
-[assembly: AssemblyVersion("0.1.2.0")]
-[assembly: AssemblyFileVersion("0.1.2.0")]
+[assembly: AssemblyVersion("0.1.3.0")]
+[assembly: AssemblyFileVersion("0.1.3.0")]
 
 namespace TBClientLauncher
 {
@@ -95,7 +95,7 @@ namespace TBClientLauncher
 
     internal static class Program
     {
-        internal const string Version="0.1.2";
+        internal const string Version="0.1.3";
         internal static void CheckIdle()
         {
             Process[] processes=Process.GetProcessesByName("cstrike");

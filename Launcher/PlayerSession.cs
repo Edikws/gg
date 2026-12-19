@@ -86,7 +86,7 @@ namespace TBClientLauncher
         public void Prepare(IWin32Window owner)
         {
             Identity();
-            if (File.Exists(enabled) && !File.Exists(consent)) Dialog(owner);
+            if (File.Exists(enabled) && !File.Exists(consent)) Dialog(owner, true);
             sharing = Allowed();
             live = sharing && ReadSetting(presence) == "Yes";
             prepared = true;
@@ -95,7 +95,7 @@ namespace TBClientLauncher
         public void EditProfile(IWin32Window owner)
         {
             Identity();
-            Dialog(owner);
+            Dialog(owner, false);
         }
 
         private bool Allowed()
@@ -108,12 +108,12 @@ namespace TBClientLauncher
             return Regex.IsMatch(value, @"\A[A-Za-z0-9 _~|.\[\]-]{1,31}\z");
         }
 
-        private void Dialog(IWin32Window owner)
+        private void Dialog(IWin32Window owner, bool beforePlay)
         {
             bool active = File.Exists(enabled);
             using (var form = new Form())
             {
-                form.Text = "TBClient 2.5.0  /  Профиль";
+                form.Text = beforePlay ? "TBClient 2.5.0  /  Первый запуск" : "TBClient 2.5.0  /  Профиль";
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.MinimizeBox = form.MaximizeBox = false;
                 form.StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
@@ -121,38 +121,49 @@ namespace TBClientLauncher
                 form.ForeColor = Color.WhiteSmoke;
                 form.Font = new Font("Segoe UI", 10);
                 form.AutoScaleMode = AutoScaleMode.Font;
-                form.ClientSize = new Size(540, 411);
+                form.ClientSize = new Size(540, 418);
+                form.AutoScroll = true;
                 var layout = new TableLayoutPanel {
-                    Dock = DockStyle.Fill, Padding = new Padding(17), ColumnCount = 1,
-                    AutoScroll = true, GrowStyle = TableLayoutPanelGrowStyle.AddRows
+                    Dock = DockStyle.Top, Padding = new Padding(17), ColumnCount = 1,
+                    AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, GrowStyle = TableLayoutPanelGrowStyle.AddRows
                 };
                 layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
                 layout.Controls.Add(new Label { Text = "TB ID   " + profile, ForeColor = Color.FromArgb(255, 148, 58), AutoSize = true });
-                layout.Controls.Add(new Label { Text = "Ник игрока. Оставь поле пустым для ника из настроек игры.", AutoSize = true });
+                if (beforePlay) layout.Controls.Add(new Label {
+                    Text = "Можно играть без передачи статистики. Настройки можно изменить позже.",
+                    AutoSize = true, MaximumSize = new Size(472, 0), Margin = new Padding(3, 6, 3, 6)
+                });
+                layout.Controls.Add(new Label { Text = "Ник игрока. Оставь поле пустым для ника из игры.", AutoSize = true, Margin = new Padding(3, 5, 3, 0) });
                 var nick = new TextBox { Text = ReadSetting(nickname), MaxLength = 31, Dock = DockStyle.Top };
                 layout.Controls.Add(nick);
                 var share = new CheckBox {
-                    AutoSize = true, Enabled = active, Checked = active && ReadSetting(consent) == "Yes",
-                    Text = active ? "Передавать статистику TBClient 2.5.0 в TOP-BOOST" : "Сбор статистики в этой установке отключён"
+                    AutoSize = true, Visible = active, Enabled = active, Checked = active && ReadSetting(consent) == "Yes",
+                    Text = "Передавать статистику TBClient 2.5.0 в TOP-BOOST", Margin = new Padding(3, 10, 3, 3)
                 };
                 layout.Controls.Add(share);
                 layout.Controls.Add(new Label {
                     AutoSize = true, MaximumSize = new Size(472, 0), ForeColor = Color.Silver,
-                    Text = "Общий TB ID, UID NextClient, сборка, ник, запуск и выход, открытие списка серверов, адрес игрового сервера, карта, источник и время подключения. Данные хранятся до 30 дней для общей статистики в nDirect. Отказ очищает очередь версии 2.5.0."
+                    Text = active ? "Для общей статистики nDirect до 30 дней хранятся TB ID, UID NextClient, сборка, ник, запуск и выход, открытие списка серверов, адрес игрового сервера, карта, источник и время подключения. Отключение очищает очередь версии 2.5.0."
+                                  : "Сбор статистики в этой установке отключён."
                 });
                 var online = new CheckBox {
-                    AutoSize = true, Enabled = share.Checked, Checked = share.Checked && ReadSetting(presence) == "Yes",
-                    Text = "Показывать статус в панели TOP-BOOST"
+                    AutoSize = true, Visible = share.Checked, Enabled = share.Checked, Checked = share.Checked && ReadSetting(presence) == "Yes",
+                    Text = "Показывать статус онлайн в панели TOP-BOOST", Margin = new Padding(3, 10, 3, 3)
                 };
-                share.CheckedChanged += delegate { online.Enabled = share.Checked; if (!share.Checked) online.Checked = false; };
                 layout.Controls.Add(online);
-                layout.Controls.Add(new Label {
-                    AutoSize = true, MaximumSize = new Size(472, 0), ForeColor = Color.Silver,
-                    Text = "Во время игры сигнал отправляется каждые 30 секунд. Обе настройки добровольны."
-                });
-                var actions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
-                var save = new Button { Text = "Сохранить", AutoSize = true, BackColor = Color.FromArgb(255, 143, 40), ForeColor = Color.Black, FlatStyle = FlatStyle.Flat };
-                var cancel = new Button { Text = "Отмена", AutoSize = true, FlatStyle = FlatStyle.Flat, DialogResult = DialogResult.Cancel };
+                var hint = new Label { AutoSize = true, Visible = active, MaximumSize = new Size(472, 0), ForeColor = Color.Silver, Margin = new Padding(3, 5, 3, 6) };
+                layout.Controls.Add(hint);
+                Action refreshOnline = delegate {
+                    online.Enabled = online.Visible = share.Checked;
+                    if (!share.Checked) online.Checked = false;
+                    hint.Text = share.Checked ? "Если включить статус, игра будет отправлять сигнал каждые 30 секунд."
+                                              : "При передаче статистики можно отдельно включить статус онлайн.";
+                };
+                share.CheckedChanged += delegate { refreshOnline(); };
+                refreshOnline();
+                var actions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
+                var save = new Button { Text = beforePlay ? "Сохранить и играть" : "Сохранить", AutoSize = true, BackColor = Color.FromArgb(255, 143, 40), ForeColor = Color.Black, FlatStyle = FlatStyle.Flat };
+                var cancel = new Button { Text = beforePlay ? "Пропустить" : "Отмена", AutoSize = true, FlatStyle = FlatStyle.Flat, DialogResult = DialogResult.Cancel };
                 save.Click += delegate {
                     if (nick.Text.Length > 0 && !ValidNick(nick.Text))
                     {
