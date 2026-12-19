@@ -73,7 +73,10 @@ endif()
     try {
         & cmake.exe --preset vs2022 "-DCMAKE_PROJECT_gameui_INCLUDE:FILEPATH=$hook" '-DNEXTCLIENT_INSTALL_DIR:PATH='
         if ($LASTEXITCODE -ne 0) { throw 'Cannot configure the reference target.' }
-        & cmake.exe --build --preset vs2022-release --target tb250_reference
+        $vcx="$job\b\tb250_reference.vcxproj"
+        if (![IO.File]::Exists($vcx)) { throw 'Missing generated reference project' }
+        # The reference is excluded from ALL_BUILD. Build its own Win32 project by full path.
+        & msbuild.exe $vcx '/nologo' '/p:Configuration=Release' '/p:Platform=Win32' '/verbosity:minimal'
         if ($LASTEXITCODE -ne 0) { throw 'Cannot build the reference target.' }
         $hash=Get-Digest $dll
         if ($hash -eq $prior) { throw 'Unexpected reference output identical to Modern.' }
