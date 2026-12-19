@@ -36,15 +36,15 @@ function Test-Entry([string]$Dir,[string]$Name) {
 
 function New-TBDesktopShortcut([string]$Launcher) {
     $desktop=[Environment]::GetFolderPath('DesktopDirectory')
-    $game=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'TBClient-Test-250'
+    $game=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'TBClient-Test-240'
     Assert-Folder $desktop
-    foreach ($name in @('cstrike.exe','tb-public.xml','tb-pack-revision.txt','tb-base-250.txt')) {
+    foreach ($name in @('cstrike.exe','tb-public.xml','tb-pack-revision.txt','tb-base-240.txt')) {
         Assert-File (Join-Path $game $name)
     }
-    if ([IO.File]::ReadAllText("$game\tb-base-250.txt").TrimEnd([char[]]@(13,10)) -cne 'TBClient-Menu-250-v1') {
-        throw 'Incorrect TBClient 2.5.0 installation marker.'
+    if ([IO.File]::ReadAllText("$game\tb-base-240.txt").TrimEnd([char[]]@(13,10)) -cne 'TBClient-Menu-240-v1') {
+        throw 'Incorrect TBClient 2.4.0 installation marker.'
     }
-    $leaf='TBClient 2.5 - Play.lnk'
+    $leaf='TBClient 2.4 - Play.lnk'
     $path=Join-Path $desktop $leaf
     $arguments='--game "'+$game+'"'
     $shell=New-Object -ComObject WScript.Shell
@@ -55,7 +55,7 @@ function New-TBDesktopShortcut([string]$Launcher) {
         $link.TargetPath=$Launcher
         $link.Arguments=$arguments
         $link.WorkingDirectory=$game
-        $link.Description='TBClient 2.5.0 | TOP-BOOST.NET'
+        $link.Description='TBClient 2.4.0 | TOP-BOOST.NET'
         $link.Save()
         try { [IO.File]::Move($tmp,$path) }
         finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
@@ -71,7 +71,7 @@ function New-TBDesktopShortcut([string]$Launcher) {
 }
 
 if ($ShortcutOnly) {
-    $launcherFile="$PSScriptRoot\out-250\TBClient.exe"
+    $launcherFile="$PSScriptRoot\out-240\TBClient.exe"
     Assert-File $launcherFile
     New-TBDesktopShortcut $launcherFile
     return
@@ -227,8 +227,8 @@ foreach ($name in $inputs) {
     $options+="$src\$name"
 }
 
-$output="$PSScriptRoot\out-250"
-if (!(Test-Entry $PSScriptRoot 'out-250')) { [void][IO.Directory]::CreateDirectory($output) }
+$output="$PSScriptRoot\out-240"
+if (!(Test-Entry $PSScriptRoot 'out-240')) { [void][IO.Directory]::CreateDirectory($output) }
 Assert-Folder $output
 $target="$output\TBClient.exe"
 $leaf='.launcher-'+[guid]::NewGuid().ToString('N')

@@ -1,4 +1,4 @@
-"""Publish one signed GameMenu.res to TBClient's isolated 2.5.0 feed on Ubuntu.
+"""Publish one signed GameMenu.res to TBClient's isolated 2.4.0 feed on Ubuntu.
 Run as root with --check /root/pack-N, then --publish /root/pack-N.
 The signing key never leaves the Windows publisher.
 """
@@ -16,10 +16,10 @@ import subprocess
 import sys
 import tempfile
 
-CHANNEL = 'TBClient-Menu-250-v1'
+CHANNEL = 'TBClient-Menu-240-v1'
 MENU = 'cstrike/resource/GameMenu.res'
 JOURNAL = Path('/opt/tbadmin-releases-v1/journal.json')
-STATE = Path('/opt/tbadmin-menu-250-v1')
+STATE = Path('/opt/tbadmin-menu-240-v1')
 PIN = 'storage/framework/tbpack-public.xml'
 
 
@@ -146,7 +146,7 @@ def release(root, pack, pin, publish, state=STATE):
             re.search(r'"command"\s+"OpenServerBrowser"', menu),
             'Expected native GameMenu.res with quick play and server browser')
     parent = root / 'public/tb'
-    feed = parent / 'menu-250'
+    feed = parent / 'menu-240'
     live = feed / 'release.json'
     blob = feed / 'files' / (sha + '.bin')
     latest = state / 'latest.json'
@@ -188,7 +188,7 @@ def release(root, pack, pin, publish, state=STATE):
             atomic(blob, binary, create=True)
         atomic(latest, raw, mode=0o600)
         atomic(live, raw)
-        print('Published https://gc.top-boost.net/tb/menu-250/release.json')
+        print('Published https://gc.top-boost.net/tb/menu-240/release.json')
     finally:
         os.close(lock)
 

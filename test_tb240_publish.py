@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location('feed', Path(__file__).with_name('tb250-publish.py'))
+spec = importlib.util.spec_from_file_location('feed', Path(__file__).with_name('tb240-publish.py'))
 feed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(feed)
 
@@ -37,7 +37,7 @@ class FeedTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.state = self.root / 'private'
-        self.dst = self.root / 'public/tb/menu-250'
+        self.dst = self.root / 'public/tb/menu-240'
         self.live = self.dst / 'release.json'
         self.original = self.root / 'public/tb/releases/release.json'
         self.original.parent.mkdir(parents=True)
@@ -45,11 +45,14 @@ class FeedTests(unittest.TestCase):
         self.legacy = self.root / 'public/tb/releases-250/release.json'
         self.legacy.parent.mkdir()
         self.legacy.write_bytes(b'untouched')
+        self.other_menu = self.root / 'public/tb/menu-250/release.json'
+        self.other_menu.parent.mkdir()
+        self.other_menu.write_bytes(b'untouched')
         pin = self.root / feed.PIN
         pin.parent.mkdir(parents=True)
         pin.write_bytes(self.xml)
         self.pack = self.root / 'pack-1'
-        self.data = Path(__file__).with_name('Native250').joinpath('GameMenu.res').read_bytes()
+        self.data = Path(__file__).with_name('Native240').joinpath('GameMenu.res').read_bytes()
         self.sha = feed.digest(self.data)
         self.blob = self.pack / 'files' / (self.sha + '.bin')
         self.blob.parent.mkdir(parents=True)
@@ -60,9 +63,12 @@ class FeedTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.original.read_bytes(), b'untouched')
         self.assertEqual(self.legacy.read_bytes(), b'untouched')
+        self.assertEqual(self.other_menu.read_bytes(), b'untouched')
+        for other in (self.original, self.legacy, self.other_menu):
+            self.assertEqual(list(other.parent.iterdir()), [other])
 
     def sign(self, **changes):
-        doc = dict(channel='TBClient-Menu-250-v1', revision=1, notes='Меню', files=[self.entry])
+        doc = dict(channel='TBClient-Menu-240-v1', revision=1, notes='Меню', files=[self.entry])
         doc.update(changes)
         payload = json.dumps(doc).encode()
         sig = subprocess.check_output(['openssl', 'dgst', '-sha256', '-sign', self.key], input=payload)
@@ -73,6 +79,17 @@ class FeedTests(unittest.TestCase):
     def publish(self, write=True):
         with contextlib.redirect_stdout(io.StringIO()):
             feed.release(self.root, self.pack, feed.digest(self.xml), write, self.state)
+
+    def test_isolated_channel_and_private_state(self):
+        self.assertEqual(feed.STATE, Path('/opt/tbadmin-menu-240-v1'))
+        for channel in ('TBClient-Menu-250-v1', 'TBClient-Windows-v1', 'TBClient-Windows-250-v1'):
+            with self.subTest(channel=channel):
+                self.sign(channel=channel)
+                for mode in (False, True):
+                    with self.assertRaisesRegex(ValueError, 'Wrong channel'):
+                        self.publish(mode)
+        self.assertFalse(self.dst.exists())
+        self.assertFalse(self.state.exists())
 
     def test_only_menu_resource_is_allowed(self):
         for path in ('cstrike/cl_dlls/GameUI.dll', 'cstrike/resource/GameMenu.dll',
@@ -164,8 +181,7 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(self.live.read_bytes(), newer)
 
     def test_signed_but_wrong(self):
-        for changes in [dict(channel='TBClient-Windows-v1'), dict(channel='TBClient-Windows-250-v1'),
-                        dict(revision=True), dict(revision=0),
+        for changes in [dict(revision=True), dict(revision=0),
                         dict(files=[self.entry] * 2), dict(files=[dict(self.entry, path='cstrike.exe')]),
                         dict(files=[dict(self.entry, sha256='../wrong')]), dict(extra='x')]:
             with self.subTest(changes=changes):
@@ -192,9 +208,12 @@ class FeedTests(unittest.TestCase):
         self.assertFalse(self.dst.exists())
 
     def test_symlink_into_old_feed(self):
-        self.dst.symlink_to(self.original.parent, target_is_directory=True)
-        with self.assertRaises(ValueError):
-            self.publish()
+        for other in (self.original, self.other_menu):
+            with self.subTest(target=other.parent.name):
+                self.dst.symlink_to(other.parent, target_is_directory=True)
+                with self.assertRaises(ValueError):
+                    self.publish()
+                self.dst.unlink()
 
 
 if __name__ == '__main__':

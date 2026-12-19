@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Test the actual 2.5.0 launcher, using only an isolated per-run folder.
+# Test the actual 2.4.0 launcher, using only an isolated per-run folder.
 # -PathsOnly, -LocalOnly and -OfflineInstall never contact the server. No game is started.
 [CmdletBinding(DefaultParameterSetName='Published')]
 param(
@@ -14,13 +14,13 @@ param(
 )
 Set-StrictMode -Version 2
 $ErrorActionPreference='Stop'
-$exe=Join-Path $PSScriptRoot 'out-250\TBClient.exe'
+$exe=Join-Path $PSScriptRoot 'out-240\TBClient.exe'
 $base=[Environment]::GetFolderPath('LocalApplicationData')
 $key="$base\TBClientPublisher\tb-public.xml"
-$json="$base\TBClientPublisher\menu-250\pack-$Revision\release.json"
-$stage="$base\TBLauncher-Test-250-$([guid]::NewGuid().ToString('N'))"
-$channel='TBClient-Menu-250-v1'
-$baseFile="$stage\tb-base-250.txt"
+$json="$base\TBClientPublisher\menu-240\pack-$Revision\release.json"
+$stage="$base\TBLauncher-Test-240-$([guid]::NewGuid().ToString('N'))"
+$channel='TBClient-Menu-240-v1'
+$baseFile="$stage\tb-base-240.txt"
 $marker="$stage\tb-pack-revision.txt"
 $target="$stage\cstrike\resource\GameMenu.res"
 $pin="$stage\tb-public.xml"
@@ -46,7 +46,7 @@ function Test-DefaultGame {
     if (!$method) { throw 'Rebuild TBClient.exe to test DefaultGame.' }
     $desktop="$stage\Desktop"
     $testLocal="$stage\Local"
-    $copy="$testLocal\TBClient-Test-250"
+    $copy="$testLocal\TBClient-Test-240"
     foreach ($d in @("$desktop\Sub","$stage\Other",$copy)) { [void][IO.Directory]::CreateDirectory($d) }
     [IO.File]::Copy($key,"$copy\tb-public.xml")
     function Assert-DefaultGame([string]$launcher,[string]$expected) {
@@ -54,7 +54,7 @@ function Test-DefaultGame {
         if ($actual -cne $expected) { throw "Unexpected game directory: $actual (expected $expected)" }
     }
     Assert-DefaultGame $desktop $desktop
-    [IO.File]::WriteAllText("$copy\tb-base-250.txt",$channel)
+    [IO.File]::WriteAllText("$copy\tb-base-240.txt",$channel)
     [void][IO.Directory]::CreateDirectory("$copy\.tbpack-work")
     [IO.File]::WriteAllText("$copy\.tbpack-work\pending",'')
     Assert-DefaultGame $desktop $copy
@@ -65,7 +65,7 @@ function Test-DefaultGame {
     [IO.File]::WriteAllText("$copy\tb-pack-revision.txt",'0')
     Assert-DefaultGame $desktop $copy
     foreach ($d in @("$desktop\Sub","$stage\Other")) { Assert-DefaultGame $d $d }
-    $outDir="$stage\Other\out-250"
+    $outDir="$stage\Other\out-240"
     [void][IO.Directory]::CreateDirectory($outDir)
     Assert-DefaultGame $outDir $outDir
     [IO.File]::WriteAllText("$stage\Other\Build-TBLauncher.ps1",'')
@@ -75,25 +75,25 @@ function Test-DefaultGame {
     [IO.Directory]::Delete("$outDir\.tbpack-work")
     [IO.Directory]::Delete($outDir)
     [IO.File]::Delete("$stage\Other\Build-TBLauncher.ps1")
-    foreach ($name in @('cstrike.exe','cstrike','tb-public.xml','tb-pack-revision.txt','.tbpack-work','tb-base-250.txt')) {
+    foreach ($name in @('cstrike.exe','cstrike','tb-public.xml','tb-pack-revision.txt','.tbpack-work','tb-base-240.txt')) {
         $path="$desktop\$name"
         $folder=$name -in @('cstrike','.tbpack-work')
         if ($folder) { [void][IO.Directory]::CreateDirectory($path) } else { [IO.File]::WriteAllText($path,'') }
         Assert-DefaultGame $desktop $desktop
         if ($folder) { [IO.Directory]::Delete($path) } else { [IO.File]::Delete($path) }
     }
-    [IO.File]::Delete("$copy\tb-base-250.txt")
+    [IO.File]::Delete("$copy\tb-base-240.txt")
     Assert-DefaultGame $desktop $desktop
     [IO.File]::Delete("$copy\tb-public.xml")
     Assert-DefaultGame $desktop $desktop
     foreach ($name in @('cstrike.exe','tb-pack-revision.txt')) { [IO.File]::Delete("$copy\$name") }
     foreach ($d in @("$desktop\Sub",$desktop,"$stage\Other",$copy,$testLocal)) { [IO.Directory]::Delete($d) }
-    Write-Host '[OK] Desktop, 2.5.0 output, recovery, other folders and local markers.'
+    Write-Host '[OK] Desktop, 2.4.0 output, recovery, other folders and local markers.'
 }
 function New-TestTrust {
     $type=$launcherAssembly.GetType('TBClientLauncher.PackTrust',$true)
     $constructor=$type.GetConstructor([Reflection.BindingFlags]'NonPublic,Instance',$null,[Type[]]@([string]),$null)
-    if (!$constructor) { throw 'Missing PackTrust constructor. Rebuild the 2.5.0 launcher.' }
+    if (!$constructor) { throw 'Missing PackTrust constructor. Rebuild the 2.4.0 launcher.' }
     return $constructor.Invoke([object[]]@($stage))
 }
 function Assert-RejectedBase {
@@ -102,7 +102,7 @@ function Assert-RejectedBase {
         if ($_.Exception.GetBaseException() -is [IO.InvalidDataException]) { return }
         throw
     }
-    throw 'Launcher accepted an incorrect or missing 2.5.0 marker.'
+    throw 'Launcher accepted an incorrect or missing 2.4.0 marker.'
 }
 function Invoke-OfflineUpdate([byte[]]$Envelope,[byte[]]$Menu) {
     $params=[object[]]::new(3)
@@ -134,7 +134,7 @@ $bin=[IO.File]::ReadAllBytes($exe)
 $launcherAssembly=[Reflection.Assembly]::Load($bin)
 $updater=$launcherAssembly.GetType('TBClientLauncher.PackUpdater',$true)
 $feed=$updater.GetField('Feed',[Reflection.BindingFlags]'NonPublic,Static').GetRawConstantValue()
-if ($feed -cne 'https://gc.top-boost.net/tb/menu-250') { throw 'Rebuild the launcher for the isolated menu feed.' }
+if ($feed -cne 'https://gc.top-boost.net/tb/menu-240') { throw 'Rebuild the launcher for the isolated menu feed.' }
 $pe=[BitConverter]::ToInt32($bin,60)
 if ([BitConverter]::ToUInt16($bin,$pe+24+68) -ne 2) { throw 'Not a Windows GUI executable' }
 if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($key)) -cnotmatch '\A<RSAKeyValue><Modulus>[a-zA-Z0-9+/]{512}</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>\z') {
@@ -165,7 +165,7 @@ if ($PathsOnly) { Remove-TestRoot; return }
 if ($ExpectNoRelease) {
     if ((Invoke-TestGui) -ne 3 -or [IO.File]::ReadAllText($marker) -ne '0' -or
         (Test-Path -LiteralPath "$stage\.tbpack-work") -or (Test-Path -LiteralPath $target)) {
-        throw 'Expected only a missing 2.5.0 manifest (HTTP 404). Check the published feed.'
+        throw 'Expected only a missing 2.4.0 manifest (HTTP 404). Check the published feed.'
     }
     Remove-TestRoot
     Write-Host '[OK] Missing release returned exit 3 with no local changes.'
@@ -190,7 +190,7 @@ $pack=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($bytes))
 if ($pack.channel -cne $channel -or $pack.revision -ne $Revision -or
     $pack.files.Count -ne 1 -or $pack.files[0].path -cne 'cstrike/resource/GameMenu.res' -or
     $pack.files[0].size -lt 1 -or $pack.files[0].size -gt 65536) {
-    throw 'Incorrect local 2.5.0 release'
+    throw 'Incorrect local 2.4.0 release'
 }
 $blob=Join-Path ([IO.Path]::GetDirectoryName($json)) ('files\'+$pack.files[0].sha256+'.bin')
 Assert-Path $blob
@@ -198,7 +198,7 @@ if ([IO.FileInfo]::new($blob).Length -ne $pack.files[0].size -or
     (Get-FileHash -LiteralPath $blob -Algorithm SHA256).Hash -ne $pack.files[0].sha256) {
     throw 'Incorrect local package hash or size'
 }
-Write-Host "[OK] Windows GUI, compiled 2.5.0 verifier, local signature, size and hash. Revision $Revision."
+Write-Host "[OK] Windows GUI, compiled 2.4.0 verifier, local signature, size and hash. Revision $Revision."
 if ($LocalOnly) { Remove-TestRoot; return }
 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
 [IO.File]::WriteAllBytes($target,[byte[]]@())

@@ -1,12 +1,12 @@
 # Windows PowerShell 5.1. Use a separate layout in cstrike, never edit valve.
 param([Parameter(Mandatory=$true)][string]$Stage)
 $ErrorActionPreference = 'Stop'
-# Only a fresh staging directory created by Install-TB250.ps1 is allowed.
+# Only a fresh staging directory created by Install-TB240.ps1 is allowed.
 if ([IO.Path]::GetDirectoryName($Stage) -ne [Environment]::GetFolderPath('LocalApplicationData') -or
-    [IO.Path]::GetFileName($Stage) -cnotmatch '\Atb250-[a-f0-9]{32}\z' -or
+    [IO.Path]::GetFileName($Stage) -cnotmatch '\Atb240-[a-f0-9]{32}\z' -or
     ![IO.File]::Exists("$Stage\cstrike.exe") -or
-    [IO.File]::ReadAllText("$Stage\tb-base-250.txt") -cne 'TBClient-Menu-250-v1') {
-    throw 'Use Install-TB250.ps1 for a fresh test installation.'
+    [IO.File]::ReadAllText("$Stage\tb-base-240.txt") -cne 'TBClient-Menu-240-v1') {
+    throw 'Use Install-TB240.ps1 for a fresh test installation.'
 }
 $root = $Stage
 if (!(Test-Path -LiteralPath "$root\cstrike.exe")) { throw "Missing test client: $root" }
@@ -14,7 +14,7 @@ if (Get-Process cstrike -ErrorAction SilentlyContinue) { throw 'Close cstrike.ex
 $layout = Join-Path $root 'cstrike\resource\BackgroundLayout.txt'
 $dir = Join-Path $root 'cstrike\resource\tbharbor01'
 $stamp = Join-Path $dir 'installed.txt'
-if (Test-Path -LiteralPath $dir) { throw 'Expected a clean 2.5.0 source.' }
+if (Test-Path -LiteralPath $dir) { throw 'Expected a clean 2.4.0 source.' }
 if (Test-Path -LiteralPath $layout) { [IO.File]::SetAttributes($layout,[IO.FileAttributes]::Normal) }
 Add-Type -AssemblyName System.Drawing
 $bytes = [Convert]::FromBase64String([IO.File]::ReadAllText("$PSScriptRoot\art\harbor.jpg.b64"))

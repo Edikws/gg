@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# TBClient 2.5.0 native menu publisher. Use the existing Windows publisher account.
+# TBClient 2.4.0 native menu publisher. Use the existing Windows publisher account.
 [CmdletBinding(DefaultParameterSetName='Build')]
 param(
     [Parameter(Mandatory=$true,ParameterSetName='Build')]
@@ -20,7 +20,7 @@ $publisher=Join-Path $env:LOCALAPPDATA 'TBClientPublisher'
 $privateFile=Join-Path $publisher 'private.dpapi'
 $publicFile=Join-Path $publisher 'tb-public.xml'
 $required='cstrike/resource/GameMenu.res'
-$packs=Join-Path $publisher 'menu-250'
+$packs=Join-Path $publisher 'menu-240'
 
 function Assert-Plain([IO.FileSystemInfo]$Entry) {
     $Entry.Refresh()
@@ -91,7 +91,7 @@ try {
     $csp.Flags=[Security.Cryptography.CspProviderFlags]::CreateEphemeralKey
     $rsa=[Security.Cryptography.RSACryptoServiceProvider]::new(3072,$csp)
     $rsa.PersistKeyInCsp=$false
-    # The 2.5.0 branch never creates or replaces the publisher's key pair.
+    # The 2.4.0 branch never creates or replaces the publisher's key pair.
     Assert-Plain ([IO.FileInfo]::new($privateFile))
     Assert-Plain ([IO.FileInfo]::new($publicFile))
     $blob=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($privateFile),$null,'CurrentUser')
@@ -118,7 +118,7 @@ try {
     Assert-Folder ([IO.DirectoryInfo]::new($filesDir))
     Write-New (Join-Path $filesDir "$digest.bin") $bytes
     $manifest=[ordered]@{
-        channel='TBClient-Menu-250-v1'
+        channel='TBClient-Menu-240-v1'
         revision=$Revision
         notes=$Notes
         files=@([ordered]@{path=$required;size=$len;sha256=$digest})

@@ -38,7 +38,7 @@ namespace TBClientLauncher
         internal LauncherWindow(Options options,PlayerSession session)
         {
             opt=options; player=session;
-            Text="TBClient 2.5.0  |  TOP-BOOST.NET";
+            Text="TBClient 2.4.0  |  TOP-BOOST.NET";
             FormBorderStyle=FormBorderStyle.None;
             AutoScaleMode=AutoScaleMode.None;
             StartPosition=FormStartPosition.CenterScreen;
@@ -177,11 +177,11 @@ namespace TBClientLauncher
                 if (!opt.Probe && !File.Exists(Path.Combine(opt.Game,"cstrike.exe")))
                     throw new FileNotFoundException("В папке игры нет cstrike.exe. Проверь установку TBClient.");
                 if (unpublished)
-                    ShowStatus("Меню установлено","Ревизия "+revision+". В канале 2.5.0 пока нет доступного выпуска.",1);
+                    ShowStatus("Меню установлено","Ревизия "+revision+". В канале 2.4.0 пока нет доступного выпуска.",1);
                 else if (offline)
                     ShowStatus("Доступна локальная версия","Повторим проверку обновлений при следующем запуске.",0);
                 else
-                    ShowStatus("Версия актуальна","TBClient 2.5.0   ·   Ревизия "+revision,1);
+                    ShowStatus("Версия актуальна","TBClient 2.4.0   ·   Ревизия "+revision,1);
                 if (opt.Check)
                 {
                     Result=0;
@@ -205,7 +205,7 @@ namespace TBClientLauncher
                 SetBlocked(false);
                 string message=ex.Message;
                 if (ex is WebException)
-                    message=message.Contains("404")?"Сервер не нашёл файл выпуска 2.5.0.":"Проверь подключение к интернету и повтори попытку.";
+                    message=message.Contains("404")?"Сервер не нашёл файл выпуска 2.4.0.":"Проверь подключение к интернету и повтори попытку.";
                 ShowStatus("Не удалось завершить запуск",message.Replace('\r',' ').Replace('\n',' '),0);
                 stopButton.Text="Закрыть";
                 retryButton.Visible=true;
@@ -264,7 +264,7 @@ namespace TBClientLauncher
             }
             g.Restore(state);
             using (var b=new SolidBrush(current)) g.FillEllipse(b,35,370,7,7);
-            Label(g,"TBClient 2.5.0  ·  v"+Program.Version+(revision==""?"":"     /     Ревизия "+revision),50,356,395,34,13,dim,false,false);
+            Label(g,"TBClient 2.4.0  ·  v"+Program.Version+(revision==""?"":"     /     Ревизия "+revision),50,356,395,34,13,dim,false,false);
             using (var pen=new Pen(Rgb(53,61,69))) g.DrawRectangle(pen,0,0,W-1,H-1);
         }
 

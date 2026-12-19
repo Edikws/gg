@@ -1,4 +1,4 @@
-"""Private VDS diagnostic. Only count potential native 2.5.0 correlations.
+"""Private VDS diagnostic. Only count potential native 2.4.0 correlations.
 No credentials on the command line, no player details in output, no service edits.
 A time window and a reported UID cannot prove which client made a connection.
 """
@@ -15,7 +15,7 @@ from contextlib import closing
 from pathlib import Path
 
 DB = Path('/opt/tbclient-events/data/tb.sqlite')
-BUILD = '37BBBBB150CAF203'
+BUILD = 'A958CD838426C13E'
 APP = 'gctop-boostnet-app-1'
 PHP = r"""
 chdir('/var/www/html');
@@ -54,13 +54,18 @@ def windows(db, since, now, *, open_ranges=None):
             owners[uid].add(profile)
     stats = dict(native_launches=0, missing_exit=0, recent_missing_exit_15m=0,
                  invalid_sequence=0, already_detailed=0, missing_uid=0,
-                 ambiguous=0, eligible_sessions=0)
+                 ambiguous=0, ambiguous_unclosed=0, eligible_sessions=0)
     candidates, recent = [], []
     for key, rows in groups.items():
         rows.sort()
         uids = {r[3] for r in rows if r[3]}
+        start, end = min(r[1] for r in rows), max(r[1] for r in rows)
+        # Two recent launches with no exit can both cover the same nDirect row.
+        # Extend only the conflict check, never infer a finished session.
+        if rows[0][2] == 'launch' and start >= now-3600 and not any(r[2] == 'exit' for r in rows):
+            end = now
         for uid in uids:
-            spans[uid].append((min(r[1] for r in rows), max(r[1] for r in rows), key))
+            spans[uid].append((start, end, key))
         if not any(r[4] == BUILD and r[2] == 'launch' and r[1] >= since for r in rows):
             continue
         stats['native_launches'] += 1
@@ -71,10 +76,12 @@ def windows(db, since, now, *, open_ranges=None):
             if rows[0][1] >= now-900:
                 stats['recent_missing_exit_15m'] += 1
             # Separate observational counter, never an inferred exit or a paired join.
-            if (open_ranges is not None and len(rows) == 1 and rows[0][0] == 0
-                    and rows[0][1] >= now-3600 and len(uids) == 1
-                    and len(owners[next(iter(uids))]) == 1):
-                recent.append((next(iter(uids)), rows[0][1], key))
+            if open_ranges is not None and len(rows) == 1 and rows[0][0] == 0 and start >= now-3600 and uids:
+                uid = next(iter(uids))
+                if len(owners[uid]) == 1:
+                    recent.append((uid, start, key))
+                else:
+                    stats['ambiguous_unclosed'] += 1
         elif ([(r[0], r[2], r[4]) for r in rows] != [(0, 'launch', BUILD), (1, 'exit', BUILD)]
               or rows[1][1] <= rows[0][1]):
             stats['invalid_sequence'] += 1
@@ -93,8 +100,10 @@ def windows(db, since, now, *, open_ranges=None):
             continue
         result.append((hashlib.sha256(uid.encode('ascii')).hexdigest(), start, end))
     for uid, start, key in recent:
-        if not any(k != key and a <= now and b >= start-3 for a, b, k in spans[uid]):
-            open_ranges.append((hashlib.sha256(uid.encode('ascii')).hexdigest(), start, now))
+        if any(k != key and a <= now and b >= start-3 for a, b, k in spans[uid]):
+            stats['ambiguous_unclosed'] += 1
+            continue
+        open_ranges.append((hashlib.sha256(uid.encode('ascii')).hexdigest(), start, now))
     stats['eligible_sessions'] = len(result)
     return stats, result
 
@@ -104,24 +113,29 @@ def query(ranges):
     slots = ' UNION ALL '.join(
         f'SELECT {i} AS slot, ? AS digest, FROM_UNIXTIME(?) AS lo, FROM_UNIXTIME(?) AS hi'
         for i in range(len(ranges)))
-    sql = f"""SELECT COUNT(DISTINCT w.slot), COUNT(DISTINCT s.id),
-              COUNT(DISTINCT CASE WHEN s.is_connected = 1 THEN s.id END)
+    # A UID shared by multiple nDirect profiles must not multiply a player's connections.
+    sql = f"""SELECT COUNT(DISTINCT CASE WHEN s.id IS NOT NULL THEN w.slot END),
+              COUNT(DISTINCT s.id), COUNT(DISTINCT CASE WHEN s.is_connected = 1 THEN s.id END),
+              COUNT(DISTINCT CASE WHEN p.owners > 1 THEN w.slot END)
               FROM ({slots}) w
-              JOIN players p ON p.client = 'nextclient'
-              AND SHA2(UPPER(REPLACE(REPLACE(REPLACE(TRIM(p.uid),'-',''), '{{',''), '}}','')), 256) = w.digest
-              JOIN player_sessions s ON s.player_id = p.id AND s.event_time BETWEEN w.lo AND w.hi"""
+              JOIN (SELECT SHA2(UPPER(REPLACE(REPLACE(REPLACE(TRIM(uid),'-',''), '{{',''), '}}','')), 256) AS digest,
+                           MIN(id) AS player, COUNT(*) AS owners
+                    FROM players WHERE client = 'nextclient' AND uid IS NOT NULL GROUP BY digest) p
+                ON p.digest = w.digest
+              LEFT JOIN player_sessions s ON p.owners = 1 AND s.player_id = p.player
+                AND s.event_time BETWEEN w.lo AND w.hi"""
     return sql, [value for row in ranges for value in row]
 
 
 def count(ranges):
     if not ranges:
-        return [0, 0, 0]
+        return [0, 0, 0, 0]
     reply = subprocess.run(['docker','exec','-i','--user','33:33',APP,'php','-d','display_errors=stderr','-r',PHP],
                            input=json.dumps(query(ranges)).encode(), capture_output=True, timeout=25, check=True)
     values = json.loads(reply.stdout)
-    if (not isinstance(values, list) or len(values) != 3 or
+    if (not isinstance(values, list) or len(values) != 4 or
             any(type(x) is not int or x < 0 for x in values) or
-            values[0] > min(len(ranges), values[1]) or values[2] > values[1]):
+            values[0] + values[3] > len(ranges) or values[0] > values[1] or values[2] > values[1]):
         raise ValueError('reply')
     return values
 
@@ -140,16 +154,16 @@ def main():
     except (sqlite3.Error, TypeError, ValueError):
         sys.exit('Cannot read collector snapshot. Check tb.sqlite or use fewer hours.')
     try:
-        matched, attempts, joined = count(ranges)
+        matched, attempts, joined, conflicts = count(ranges)
         if recent:
-            _, observed, accepted = count(recent)
+            _, observed, accepted, uncertain = count(recent)
             stats.update(unclosed_launches_checked=len(recent), same_uid_attempts_since_launch=observed,
-                         same_uid_joins_since_launch=accepted)
+                         same_uid_joins_since_launch=accepted, ambiguous_ndirect_unclosed=uncertain)
     except (OSError, subprocess.SubprocessError, ValueError, TypeError):
         sys.exit('Cannot read nDirect counters. Check the app container or use fewer hours.')
     print(json.dumps(dict(hours=args.hours, **stats, ndirect_checked=bool(ranges or recent),
                           sessions_with_candidates=matched, candidate_attempts=attempts,
-                          candidate_joins=joined), indent=2))
+                          candidate_joins=joined, ambiguous_ndirect=conflicts), indent=2))
 
 
 if __name__ == '__main__':

@@ -21,6 +21,6 @@ out/
 *.pfx
 backend.json
 *.local.*
-upstream-250/
-out-250/
+upstream-240/
+out-240/
 __pycache__/

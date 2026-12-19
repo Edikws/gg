@@ -6,12 +6,12 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("TBClient 2.5.0")]
-[assembly: AssemblyDescription("TBClient 2.5.0 • TOP-BOOST.NET")]
+[assembly: AssemblyTitle("TBClient 2.4.0")]
+[assembly: AssemblyDescription("TBClient 2.4.0 • TOP-BOOST.NET")]
 [assembly: AssemblyCompany("TOP-BOOST.NET")]
-[assembly: AssemblyProduct("TBClient 2.5.0")]
-[assembly: AssemblyVersion("0.1.4.0")]
-[assembly: AssemblyFileVersion("0.1.4.0")]
+[assembly: AssemblyProduct("TBClient 2.4.0")]
+[assembly: AssemblyVersion("0.1.5.0")]
+[assembly: AssemblyFileVersion("0.1.5.0")]
 
 namespace TBClientLauncher
 {
@@ -39,11 +39,11 @@ namespace TBClientLauncher
             string root=dir.FullName.TrimEnd('\\','/');
             bool onDesktop=!String.IsNullOrEmpty(desktop) &&
                 String.Equals(root,desktop.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase);
-            bool fromBuild=dir.Name.Equals("out-250",StringComparison.OrdinalIgnoreCase) &&
+            bool fromBuild=dir.Name.Equals("out-240",StringComparison.OrdinalIgnoreCase) &&
                 File.Exists(Path.Combine(dir.Parent.FullName,"Build-TBLauncher.ps1"));
             if ((!onDesktop && !fromBuild) || String.IsNullOrEmpty(local) || HasLocalGame(root)) return root;
 
-            string test=Path.Combine(local,"TBClient-Test-250");
+            string test=Path.Combine(local,"TBClient-Test-240");
             if (fromBuild) return test;
             // A loose desktop copy may use the enrolled test game only. No directory search.
             if (!File.Exists(Path.Combine(test,"tb-public.xml")) || !File.Exists(Path.Combine(test,PackTrust.Marker))) return root;
@@ -85,7 +85,7 @@ namespace TBClientLauncher
                 throw new DirectoryNotFoundException("Не найдена папка TBClient.\n"+config.Game);
             Guid probe;
             string name=Path.GetFileName(config.Game);
-            const string prefix="TBLauncher-Test-250-";
+            const string prefix="TBLauncher-Test-240-";
             config.Probe=config.Check &&
                 String.Equals(Path.GetDirectoryName(config.Game),local,StringComparison.OrdinalIgnoreCase) &&
                 name.StartsWith(prefix,StringComparison.Ordinal) && Guid.TryParseExact(name.Substring(prefix.Length),"N",out probe);
@@ -95,7 +95,7 @@ namespace TBClientLauncher
 
     internal static class Program
     {
-        internal const string Version="0.1.4";
+        internal const string Version="0.1.5";
         internal static void CheckIdle()
         {
             Process[] processes=Process.GetProcessesByName("cstrike");
@@ -162,7 +162,7 @@ namespace TBClientLauncher
                                         : "Игра завершилась вскоре после запуска.";
                                     MessageBox.Show("cstrike.exe  ·  " + code + "\n" + reason +
                                         "\n\nПапка игры\n" + opt.Game + "\n\nЖурналы запуска\nlauncher.log и nitro_api.log",
-                                        "TBClient 2.5.0  /  Игра завершилась", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                        "TBClient 2.4.0  /  Игра завершилась", MessageBoxButtons.OK, MessageBoxIcon.Error);
                                 }
                                 try { player.Track(game); }
                                 catch (Exception) { /* A statistics error must not interrupt the game. */ }

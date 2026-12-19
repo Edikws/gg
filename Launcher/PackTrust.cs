@@ -24,8 +24,8 @@ namespace TBClientLauncher
 
     internal sealed class PackTrust
     {
-        internal const string Channel = "TBClient-Menu-250-v1";
-        internal const string Marker = "tb-base-250.txt";
+        internal const string Channel = "TBClient-Menu-240-v1";
+        internal const string Marker = "tb-base-240.txt";
         private const string Menu = "cstrike/resource/GameMenu.res";
         internal const int MaxMenuSize = 65536;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
@@ -43,7 +43,7 @@ namespace TBClientLauncher
             string marker = Path.Combine(this.root, Marker);
             if (!Exists(marker, false) || new FileInfo(marker).Length > 64 ||
                 Utf8.GetString(File.ReadAllBytes(marker)).TrimStart((char)0xFEFF).TrimEnd('\r', '\n') != Channel)
-                throw new InvalidDataException("Нужна отдельная копия TBClient 2.5.0. Проверь tb-base-250.txt.");
+                throw new InvalidDataException("Нужна отдельная копия TBClient 2.4.0. Проверь tb-base-240.txt.");
             string pin = Path.Combine(this.root, "tb-public.xml");
             if (!Exists(pin, false))
                 throw new InvalidDataException("Нет tb-public.xml. Открой ярлык TBClient или запусти лаунчер из папки игры.");

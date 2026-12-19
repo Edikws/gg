@@ -22,7 +22,7 @@ namespace TBClientLauncher
         {
             clock.Stop();
             choosing = true;
-            AccessibleName = "TBClient 2.5.0. Выбор сервера";
+            AccessibleName = "TBClient 2.4.0. Выбор сервера";
             stopButton.Visible = retryButton.Visible = false;
             ClientSize = new Size(Px(W), Px(MenuHeight));
             CenterToScreen();
@@ -63,7 +63,7 @@ namespace TBClientLauncher
                     if (!ServerFeed.IsValidAddress(address)) return;
                     // Keep the selected numeric endpoint fixed while the dialog is open.
                     if (MessageBox.Show(this, "Подключиться к " + address +
-                        "?\nВыбирай только доверенные серверы.", "TBClient 2.5.0",
+                        "?\nВыбирай только доверенные серверы.", "TBClient 2.4.0",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                         MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 }
@@ -123,7 +123,7 @@ namespace TBClientLauncher
             Label(g,"Серверы",30,213,205,42,24,text,true,false);
             Label(g,feedStatus,234,218,363,35,13,dim,false,true);
             using (var line = new Pen(Rgb(42,50,63))) g.DrawLine(line,32,507,W-32,507);
-            Label(g,"TBClient 2.5.0    /    Меню "+revision,30,520,372,28,14,text,true,false);
+            Label(g,"TBClient 2.4.0    /    Меню "+revision,30,520,372,28,14,text,true,false);
             string state = unpublished ? "Установлено локально" :
                 offline ? "Проверка обновлений пропущена" : "Обновления проверены";
             Label(g,state+"   ·   v"+Program.Version,30,547,380,25,13,dim,false,false);

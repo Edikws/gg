@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([string]$Root = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
-if (!(Test-Path -LiteralPath "$Root\Launcher\ServerFeed.cs")) { $Root = Join-Path $Root 'port250' }
+if (!(Test-Path -LiteralPath "$Root\Launcher\ServerFeed.cs")) { $Root = Join-Path $Root 'port240' }
 $source = (Resolve-Path -LiteralPath "$Root\Launcher\ServerFeed.cs").ProviderPath
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (![IO.File]::Exists($csc)) { $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }

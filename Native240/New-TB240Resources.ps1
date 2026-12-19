@@ -1,8 +1,8 @@
 #requires -Version 5.1
-# Read the prepared Modern 2.5.0 artwork and write a new resource overlay only.
+# Read the prepared native 2.4.0 artwork and write a new resource overlay only.
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string]$Source=(Join-Path $env:LOCALAPPDATA 'TBClient-Test-250'),
+    [ValidateNotNullOrEmpty()][string]$Source=(Join-Path $env:LOCALAPPDATA 'TBClient-Test-240'),
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Output,
     [switch]$ShowMenuFirst
 )
@@ -41,15 +41,18 @@ $template=Join-Path $PSScriptRoot 'GameMenu.res'
 $schemeName='TrackerScheme_TopBoost.res'
 $scheme=Join-Path $resources "schemes\$schemeName"
 $settings=Join-Path $src.FullName 'cstrike\MiscellaneousSettings.vdf'
-foreach ($file in $menu,$template,$scheme,$settings) { Assert-Resource $file }
-if ((Get-FileHash -LiteralPath $menu).Hash -ne '08f428d55311632c50d97f4fef121c37c2a4f5870a64897d51c06a0245b45d09') {
-    throw 'Expected the original 2.5.0 GameMenu.res.'
+foreach ($file in $menu,$template,$settings) { Assert-Resource $file }
+if ((Get-FileHash -LiteralPath $menu).Hash -ne '86EB6A48C2C324139BF5B468530A8C7421A13102240AEB1F06B94B7F529C3469') {
+    throw 'Expected the original 2.4.0 GameMenu.res.'
 }
 # These files use ASCII keys. Preserve all other text byte for byte.
 $latin=[Text.Encoding]::GetEncoding(28591)
-$style=$latin.GetString([IO.File]::ReadAllBytes($scheme))
-if ($style -notmatch 'ListPanel\.BgColor\s+"18 20 25 255"' -or $style -match '"MainMenuFont"' -or
-    [regex]::Matches($style,'"MenuLarge"').Count -ne 1) { throw 'Expected the staged TopBoost theme.' }
+$useTheme=[IO.File]::Exists($scheme)
+if ($useTheme) {
+    Assert-Resource $scheme
+    $style=$latin.GetString([IO.File]::ReadAllBytes($scheme))
+    if ($style -notmatch 'ListPanel\.BgColor"?\s+"18 20 25 255"') { throw 'Expected the staged TopBoost theme.' }
+    if ($style -notmatch '"MainMenuFont"' -and [regex]::Matches($style,'"MenuLarge"').Count -eq 1) {
 $font=@'
 "MainMenuFont"
         {
@@ -63,20 +66,22 @@ $font=@'
             }
         }
 '@
-$style=$style.Replace('"MenuLarge"',($font+[Environment]::NewLine+'        "MenuLarge"'))
-$palette=@{
-    'TextColor'='243 246 250 255'
-    'ArmedTextColor'='255 143 40 255'
-    'DepressedTextColor'='255 201 145 255'
-    'MenuItemHeight'='32'
-}
-foreach ($key in $palette.Keys) {
-    $pattern='(?m)^([ \t]*MainMenu\.'+$key+'[ \t]+)"[^"\r\n]+"'
-    if ([regex]::Matches($style,$pattern).Count -ne 1) { throw "Missing scheme property: $key" }
-    $style=[regex]::Replace($style,$pattern,('$1"'+$palette[$key]+'"'))
+        $style=$style.Replace('"MenuLarge"',($font+[Environment]::NewLine+'        "MenuLarge"'))
+    }
+    $palette=@{
+        'TextColor'='243 246 250 255'
+        'ArmedTextColor'='255 143 40 255'
+        'DepressedTextColor'='255 201 145 255'
+        'MenuItemHeight'='32'
+    }
+    foreach ($key in $palette.Keys) {
+        $pattern='(?m)^([ \t]*"?MainMenu\.'+$key+'"?[ \t]+)"[^"\r\n]+"'
+        if ([regex]::Matches($style,$pattern).Count -ne 1) { Write-Warning "Using default $key."; continue }
+        $style=[regex]::Replace($style,$pattern,('$1"'+$palette[$key]+'"'))
+    }
 }
 
-# NextClient 2.5.0 uses GAMECONFIG/MiscellaneousSettings.vdf.
+# NextClient 2.4.0 uses GAMECONFIG/MiscellaneousSettings.vdf.
 # The Scheme value is a file name relative to resource/schemes.
 function Set-Preference([string]$Text,[string]$Key,[string]$Value) {
     $pattern='(?im)^([ \t]*"'+[regex]::Escape($Key)+'"[ \t]+)"[^"\r\n]*"'
@@ -88,8 +93,13 @@ function Set-Preference([string]$Text,[string]$Key,[string]$Value) {
     return $Text.Insert($Text.LastIndexOf('}'),("`t"+'"'+$Key+'"'+"`t`t"+'"'+$Value+'"'+$eol))
 }
 $cfg=$latin.GetString([IO.File]::ReadAllBytes($settings))
-if ($cfg -notmatch '\A\s*"MiscellaneousSettings"\s*\{[^{}]*\}\s*\z') { throw 'Unexpected 2.5.0 settings format.' }
-$cfg=Set-Preference $cfg 'Scheme' $schemeName
+$prefix=''
+if ($cfg.StartsWith($latin.GetString([byte[]](239,187,191)))) {
+    $prefix=$cfg.Substring(0,3)
+    $cfg=$cfg.Substring(3)
+}
+if ($cfg -notmatch '\A\s*"MiscellaneousSettings"\s*\{[^{}]*\}\s*\z') { throw 'Unexpected 2.4.0 settings format.' }
+if ($useTheme) { $cfg=Set-Preference $cfg 'Scheme' $schemeName }
 if ($ShowMenuFirst) { $cfg=Set-Preference $cfg 'DisableAutoOpenServerBrowser' '1' }
 
 # Compose the logo across the two top-left tiles. The native renderer needs
@@ -132,7 +142,7 @@ function Write-Brand([string]$Directory) {
             $g.DrawString('TB',$head,$orange,[Drawing.PointF]::new(30,39),$format)
             $g.DrawString('CLIENT',$head,[Drawing.Brushes]::White,[Drawing.PointF]::new(132,39),$format)
             $g.FillRectangle($orange,35,141,51,4)
-            $g.DrawString('TOP-BOOST.NET    /    2.5.0',$sub,[Drawing.Brushes]::White,[Drawing.PointF]::new(102,131),$format)
+            $g.DrawString('TOP-BOOST.NET    /    2.4.0',$sub,[Drawing.Brushes]::White,[Drawing.PointF]::new(102,131),$format)
             $g.Flush()
         } finally { $format.Dispose(); $head.Dispose(); $sub.Dispose(); $orange.Dispose(); $g.Dispose() }
 
@@ -151,14 +161,16 @@ function Write-Brand([string]$Directory) {
 }
 
 # Directory.Move publishes the complete set only if the target is still absent.
-$stage=Join-Path $dest.Parent.FullName ('tb250-res-'+[guid]::NewGuid().ToString('N'))
+$stage=Join-Path $dest.Parent.FullName ('tb240-res-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
 $res="$stage\cstrike\resource"
 [void][IO.Directory]::CreateDirectory("$res\schemes")
 [void][IO.Directory]::CreateDirectory("$res\tbharbor01")
-[IO.File]::WriteAllBytes("$res\schemes\$schemeName",$latin.GetBytes($style))
-[IO.File]::WriteAllBytes("$res\TrackerScheme.res",$latin.GetBytes($style))
-[IO.File]::WriteAllBytes("$stage\cstrike\MiscellaneousSettings.vdf",$latin.GetBytes($cfg))
+if ($useTheme) {
+    [IO.File]::WriteAllBytes("$res\schemes\$schemeName",$latin.GetBytes($style))
+    [IO.File]::WriteAllBytes("$res\TrackerScheme.res",$latin.GetBytes($style))
+}
+[IO.File]::WriteAllBytes("$stage\cstrike\MiscellaneousSettings.vdf",$latin.GetBytes($prefix+$cfg))
 [IO.File]::Copy($template,"$res\GameMenu.res",$false)
 Write-Brand "$res\tbharbor01"
 $layout=@('resolution 1672 941')
@@ -177,4 +189,4 @@ if ($layout.Count -ne 29) { throw 'Incomplete background layout.' }
 [IO.File]::WriteAllLines("$res\BackgroundLayout.txt",[string[]]$layout,[Text.Encoding]::ASCII)
 [IO.File]::Copy("$res\BackgroundLayout.txt","$res\tbharbor01\installed.txt",$false)
 [IO.Directory]::Move($stage,$dest.FullName)
-Write-Host "[OK] Native 2.5.0 resources: $($dest.FullName)"
+Write-Host "[OK] Native 2.4.0 resources: $($dest.FullName)"

@@ -31,7 +31,7 @@ namespace TBClientLauncher
             this.game = Path.GetFullPath(game);
             string profileRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TBClientProfile");
             identityFile = Path.Combine(profileRoot, "profile.key");
-            string home = Path.Combine(profileRoot, "250");
+            string home = Path.Combine(profileRoot, "240");
             queue = Path.Combine(home, "pending");
             enabled = Path.Combine(this.game, "tb-collector.enabled");
             consent = Path.Combine(home, "sharing.txt");
@@ -113,7 +113,7 @@ namespace TBClientLauncher
             bool active = File.Exists(enabled);
             using (var form = new Form())
             {
-                form.Text = beforePlay ? "TBClient 2.5.0  /  Первый запуск" : "TBClient 2.5.0  /  Профиль";
+                form.Text = beforePlay ? "TBClient 2.4.0  /  Первый запуск" : "TBClient 2.4.0  /  Профиль";
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.MinimizeBox = form.MaximizeBox = false;
                 form.StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
@@ -138,12 +138,12 @@ namespace TBClientLauncher
                 layout.Controls.Add(nick);
                 var share = new CheckBox {
                     AutoSize = true, Visible = active, Enabled = active, Checked = active && ReadSetting(consent) == "Yes",
-                    Text = "Передавать статистику TBClient 2.5.0 в TOP-BOOST", Margin = new Padding(3, 10, 3, 3)
+                    Text = "Передавать статистику TBClient 2.4.0 в TOP-BOOST", Margin = new Padding(3, 10, 3, 3)
                 };
                 layout.Controls.Add(share);
                 layout.Controls.Add(new Label {
                     AutoSize = true, MaximumSize = new Size(472, 0), ForeColor = Color.Silver,
-                    Text = active ? "Лаунчер передаёт TB ID, UID NextClient, версию GameUI, время запуска и выхода. Хранение до 30 дней. Отключение очищает очередь TBClient 2.5.0. Штатная статистика подключений NextClient работает отдельно."
+                    Text = active ? "Лаунчер передаёт TB ID, UID NextClient, версию GameUI, время запуска и выхода. Хранение до 30 дней. Отключение очищает очередь TBClient 2.4.0. Штатная статистика подключений NextClient работает отдельно."
                                   : "Сбор статистики в этой установке отключён."
                 });
                 var online = new CheckBox {
@@ -274,10 +274,10 @@ namespace TBClientLauncher
         {
             using (var input = File.OpenRead(Path.Combine(game, @"cstrike\cl_dlls\GameUI.dll")))
             using (var sha = SHA256.Create())
-                if (Hex(sha.ComputeHash(input)) != "37BBBBB150CAF203045150FC61EE403321BE5384D09F38EA1B6C1FA16DD4ED88")
-                    throw new InvalidDataException("Для этой версии требуется оригинальная GameUI.dll из комплекта 2.5.0.");
+                if (Hex(sha.ComputeHash(input)) != "A958CD838426C13EC1EBFFCBE66F644BDA319C1DECB13B9814E9C3AB1CD300CA")
+                    throw new InvalidDataException("Для этой версии требуется оригинальная GameUI.dll из комплекта 2.4.0.");
             if (!File.Exists(Path.Combine(game, @"cstrike\resource\GameMenu.res")))
-                throw new FileNotFoundException("Отсутствует GameMenu.res. Проверь установку меню 2.5.0.");
+                throw new FileNotFoundException("Отсутствует GameMenu.res. Проверь установку меню 2.4.0.");
         }
 
         public Process Start(string server)

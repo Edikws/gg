@@ -17,13 +17,13 @@ namespace TBClientLauncher
     internal sealed class NoReleaseException : IOException
     {
         internal NoReleaseException(Exception inner)
-            : base("Для TBClient 2.5.0 пока нет доступного выпуска.", inner) { }
+            : base("Для TBClient 2.4.0 пока нет доступного выпуска.", inner) { }
     }
 
     // The caller holds the launcher mutex. Run on a worker thread before starting the game.
     internal sealed class PackUpdater
     {
-        private const string Feed = "https://gc.top-boost.net/tb/menu-250";
+        private const string Feed = "https://gc.top-boost.net/tb/menu-240";
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private readonly string root, work, pending, counter;
         private readonly byte[] entropy;
@@ -55,7 +55,7 @@ namespace TBClientLauncher
             string full = Path.GetFullPath(folder);
             if (String.IsNullOrEmpty(local) ||
                 !String.Equals(Path.GetDirectoryName(full), local, StringComparison.OrdinalIgnoreCase) ||
-                !Regex.IsMatch(Path.GetFileName(full), @"\ATBLauncher-Test-250-[0-9a-f]{32}\z") ||
+                !Regex.IsMatch(Path.GetFileName(full), @"\ATBLauncher-Test-240-[0-9a-f]{32}\z") ||
                 File.Exists(Path.Combine(full, "cstrike.exe")))
                 throw new InvalidOperationException("Required an isolated launcher test folder.");
             if (envelope == null || envelope.Length > 131072 || menu == null ||

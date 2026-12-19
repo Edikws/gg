@@ -125,7 +125,7 @@ namespace TBClientLauncher
             request.Timeout = request.ReadWriteTimeout = ListMs;
             request.MaximumResponseHeadersLength = 16;
             request.CachePolicy = new RequestCachePolicy(RequestCacheLevel.NoCacheNoStore);
-            request.UserAgent = "TBClient/2.5.0";
+            request.UserAgent = "TBClient/2.4.0";
             // DNS and slow-drip HTTP replies can outlast HttpWebRequest.Timeout.
             var fetch = Task.Run(() => Download(request));
             try

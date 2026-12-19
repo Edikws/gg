@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidateRange(1,2147483647)][int]$Revision,
-    [AllowEmptyString()][string]$Notes='TBClient 2.5.0 native menu'
+    [AllowEmptyString()][string]$Notes='TBClient 2.4.0 native menu'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -14,4 +14,4 @@ for ($path=$signer; $null -ne $path;) {
     }
     if ($path -is [IO.FileInfo]) { $path=$path.Directory } else { $path=$path.Parent }
 }
-& ($signer.FullName) -Source "$PSScriptRoot\Native250\GameMenu.res" -Revision $Revision -Notes $Notes
+& ($signer.FullName) -Source "$PSScriptRoot\Native240\GameMenu.res" -Revision $Revision -Notes $Notes
