@@ -58,7 +58,7 @@ Native& GameUINext() { return native; }
 using CGameUINext = Native;
 ''' + block("void CGameUINext::SetLastConnectionInfo", "\n") + r''' {
     assert(connection_source == GuiConnectionSource::GameMenu && !*sq_map);
-''' + block("    if (address.GetIP()", '#include "TBTrace.h"') + r'''
+''' + block("    if (address.GetIP()", '    TB250_STEP("next.listen")') + r'''
 }
 struct Mock {
     std::string cmd;

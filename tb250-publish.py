@@ -19,7 +19,10 @@ import tempfile
 CHANNEL = 'TBClient-Windows-250-v1'
 GAMEUI = 'cstrike/cl_dlls/GameUI.dll'
 # Reproduced 0xC0000005 with this module alone in the original 2.5.0 game.
-BROKEN_UI = frozenset({'cb714e625f230ae16a557bbe194edef11f66d89f1e787212ab47d2e4361f85ea'})
+BROKEN_UI = frozenset({
+    'cb714e625f230ae16a557bbe194edef11f66d89f1e787212ab47d2e4361f85ea',
+    '1c6783fcc71d7ab59cd8687e66681455dae6892a6b7038a71bd35d5547e0c9e8',
+})
 JOURNAL = Path('/opt/tbadmin-releases-v1/journal.json')
 STATE = Path('/opt/tbadmin-releases-250-v1')
 PIN = 'storage/framework/tbpack-public.xml'

@@ -29,6 +29,7 @@ echo [CHECK] Git LFS
 git lfs version || goto missing_lfs
 echo [OK] Build tools detected.
 if /i "%~1"=="--check" exit /b 0
+if /i "%~1"=="--reference" goto reference
 if not "%~1"=="" exit /b 2
 echo [SOURCE] NextClient 2.5.0 - TBClient Modern
 set "REV=e040cc6fcfe46a78b105103d8193bcfbb092d4de"
@@ -52,10 +53,13 @@ if not exist CMakeLists.txt git checkout --detach "%REV%" || exit /b 1
 git submodule update --init --recursive || exit /b 1
 git lfs pull || exit /b 1
 git apply --reverse --check --index "%PATCH%" 2>nul && goto configured
+git apply --check --index "..\upgrade-250-init.patch" 2>nul && goto upgrade_init
 git apply --check --index "%UPGRADE%" 2>nul && goto upgrade
 git apply --check --index "%PATCH%" || goto dirty
 git apply --index "%PATCH%" || exit /b 1
 goto configured
+:upgrade_init
+set "UPGRADE=%CD%\..\upgrade-250-init.patch"
 :upgrade
 git apply --index "%UPGRADE%" || exit /b 1
 git apply --reverse --check --index "%PATCH%" && goto configured
@@ -70,6 +74,11 @@ set "DLL=%CD%\out\bin\Release\cstrike\cl_dlls\GameUI.dll"
 powershell.exe -NoProfile -Command "$bytes=[IO.File]::ReadAllBytes($env:DLL); if (![Text.Encoding]::Unicode.GetString($bytes).Contains('2.5.0  /  MODERN R3.2')) { exit 1 }; Write-Host ('[OK] GameUI 2.5.0 SHA256 '+(Get-FileHash -LiteralPath $env:DLL).Hash)" || exit /b 1
 echo [OK] Menu ready. No game files installed.
 exit /b 0
+
+:reference
+set "NEXTCLIENT_INSTALL_DIR="
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Build-Reference250.ps1"
+exit /b %errorlevel%
 
 :dirty
 echo [ERROR] Source is modified or has a different patch. Move upstream-250 aside and rebuild.

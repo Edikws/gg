@@ -71,11 +71,13 @@ class FeedTests(unittest.TestCase):
             feed.release(self.root, self.pack, feed.digest(self.xml), write, self.state)
 
     def test_previous_crashing_ui_is_never_released(self):
-        self.entry['sha256'] = 'CB714E625F230AE16A557BBE194EDEF11F66D89F1E787212AB47D2E4361F85EA'.lower()
-        self.sign(revision=17)
-        for mode in (False, True):
-            with self.assertRaisesRegex(ValueError, 'crashes at startup'):
-                self.publish(mode)
+        for broken in ('CB714E625F230AE16A557BBE194EDEF11F66D89F1E787212AB47D2E4361F85EA',
+                       '1C6783FCC71D7AB59CD8687E66681455DAE6892A6B7038A71BD35D5547E0C9E8'):
+            self.entry['sha256'] = broken.lower()
+            self.sign(revision=17)
+            for mode in (False, True):
+                with self.assertRaisesRegex(ValueError, 'crashes at startup'):
+                    self.publish(mode)
         self.assertFalse(self.dst.exists())
         self.assertFalse(self.state.exists())
 

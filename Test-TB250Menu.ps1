@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # Run a diagnostic GameUI in a disposable copy. No rebuild or publication.
 [CmdletBinding()]
-param([ValidateNotNullOrEmpty()][string]$Reuse)
+param([ValidateNotNullOrEmpty()][string]$Reuse, [switch]$Reference)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $local=[Environment]::GetFolderPath('LocalApplicationData')
@@ -9,6 +9,7 @@ if ($env:OS -ne 'Windows_NT' -or $local -notmatch '\A[A-Za-z]:\\') { throw 'A lo
 $source="$local\TBClient-Test-250"
 $ui='cstrike\cl_dlls\GameUI.dll'
 $compiled="$PSScriptRoot\upstream-250\out\bin\Release\$ui"
+if ($Reference) { $compiled="$PSScriptRoot\out-250\reference\GameUI.dll" }
 $channel='TBClient-Windows-250-v1'
 $again=$PSBoundParameters.ContainsKey('Reuse')
 if ($again) {
@@ -103,7 +104,10 @@ $latin=[Text.Encoding]::GetEncoding(28591)
 $bytes=$latin.GetString([IO.File]::ReadAllBytes($compiled))
 $footer=$latin.GetString([Text.Encoding]::Unicode.GetBytes('2.5.0  /  MODERN R3.2'))
 $flag=$latin.GetString([Text.Encoding]::Unicode.GetBytes('TB250_UI_DIAG'))
-if (!$bytes.Contains($footer) -or !$bytes.Contains($flag)) {
+if ($Reference) {
+    if ($bytes.Contains($footer) -or $bytes.Contains($flag)) { throw 'Unexpected reference DLL.' }
+    Write-Host '[UI] Source reference, without Modern.'
+} elseif (!$bytes.Contains($footer) -or !$bytes.Contains($flag)) {
     throw 'Build the 2.5.0 Modern R3.2 diagnostic GameUI first.'
 }
 $bytes=$null
@@ -150,7 +154,8 @@ $start=[Diagnostics.ProcessStartInfo]::new("$root\cstrike.exe")
 $start.WorkingDirectory=$root
 $start.UseShellExecute=$false
 $start.EnvironmentVariables.Remove('TBCLIENT_SESSION_FILE')
-$start.EnvironmentVariables['TB250_UI_DIAG']='1'
+if ($Reference) { $start.EnvironmentVariables.Remove('TB250_UI_DIAG') }
+else { $start.EnvironmentVariables['TB250_UI_DIAG']='1' }
 $game=[Diagnostics.Process]::Start($start)
 if (!$game) { throw 'The test process did not start.' }
 try {
@@ -159,7 +164,9 @@ try {
         Show-Result
         $game.WaitForExit()
     }
-    Write-Host ('[UI] exit 0x{0:X8}' -f $game.ExitCode)
+    $gameExit=$game.ExitCode
+    Write-Host ('[UI] exit 0x{0:X8}' -f $gameExit)
     Show-Result
 } finally { $game.Dispose() }
 if ((Get-Digest "$source\$ui") -ne $installed) { throw 'Source GameUI changed outside this test.' }
+if ($gameExit -ne 0) { exit 11 }
