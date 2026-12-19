@@ -1,5 +1,11 @@
 """Offline Linux checks for Modern 2.5.0 using g++ 13+ and the actual patch."""
+from contextlib import closing
+import json
+import os
 from pathlib import Path
+import runpy
+import time
+from unittest.mock import patch
 import subprocess
 import tempfile
 import unittest
@@ -103,6 +109,46 @@ class MenuTest(unittest.TestCase):
                 for server, source in [("192.0.2.1:27015", "quick"), ("192.0.2.2:27016", "card")]
                 for event in ("attempt", "engine", "joined", "leave")
             ])
+        self.check_joint_history(rows)
+
+    def check_joint_history(self, rows):
+        # No live requests. Route the real trace through the collector's parser,
+        # in-memory SQLite, the bridge and the JavaScript used by the admin panel.
+        here = Path(__file__).resolve().parent
+        old_mask = os.umask(0o077)
+        try:
+            collector = runpy.run_path(str(here / "tbservice.py"))
+            joint = runpy.run_path(str(here / "tb-unified.py"))
+            updates = runpy.run_path(str(here / "tb-updates.py"))
+            base = updates["load_base"]()
+            rendered = joint["render"](base, updates["render"](base, "0"*64))
+            bridge = {"__name__": "test"}
+            exec(rendered["bridge"], bridge)
+        finally:
+            os.umask(old_mask)
+        # Documentation IPs are rejected by the collector. Use routable data
+        # in the fixture only, never send packets or open a socket.
+        fixture = [line.replace("192.0.2.", "1.1.1.") for line in rows]
+        data = dict(session="2"*32, uid="11111111-1111-1111-1111-111111111111",
+                    start=0, lines=fixture, build="ABCDEF0123456789")
+        with patch.dict(os.environ, TB_DB=":memory:"), closing(collector["db"]()) as db:
+            for _ in range(2):
+                collector["ingest"](db, "a"*64, data)
+            games = bridge["snapshot"](db, int(time.time()))["games"]
+        self.assertEqual(len(games), 2)
+        script = joint["CORE"] + joint["LOAD"].split("async function jointLoad")[0]
+        script += "const games=" + json.dumps(games) + ";\n"
+        script += """
+const assert = require("node:assert/strict");
+const attempts = games.map(jointAttempt);
+const mirror = {...attempts[0],client:'nextclient',source:'menu',build:''};
+const group = mergedSessions(attempts,[mirror]);
+assert.equal(group.merged,1);
+assert.equal(new Set(group.rows.map(r=>r.key)).size,1);
+assert.deepEqual(group.rows.map(r=>r.source).sort(),['card','quick']);
+assert.ok(group.rows.every(r=>r.ok && r.build==='ABCDEF0123456789'));
+"""
+        subprocess.run(["node", "-"], input=script, text=True, check=True)
 
 
 if __name__ == "__main__":
