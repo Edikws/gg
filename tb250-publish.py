@@ -18,6 +18,8 @@ import tempfile
 
 CHANNEL = 'TBClient-Windows-250-v1'
 GAMEUI = 'cstrike/cl_dlls/GameUI.dll'
+# Reproduced 0xC0000005 with this module alone in the original 2.5.0 game.
+BROKEN_UI = frozenset({'cb714e625f230ae16a557bbe194edef11f66d89f1e787212ab47d2e4361f85ea'})
 JOURNAL = Path('/opt/tbadmin-releases-v1/journal.json')
 STATE = Path('/opt/tbadmin-releases-250-v1')
 PIN = 'storage/framework/tbpack-public.xml'
@@ -137,6 +139,7 @@ def release(root, pack, pin, publish, state=STATE):
     key = public_der(read(root / PIN, 583), pin)
     raw = read(pack / 'release.json')
     revision, sha, size = manifest(raw, key)
+    require(sha not in BROKEN_UI, 'This GameUI crashes at startup. Build and test another revision.')
     binary = read(pack / 'files' / (sha + '.bin'), size)
     require(len(binary) == size and digest(binary) == sha, 'GameUI.dll hash or size differs')
     parent = root / 'public/tb'

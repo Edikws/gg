@@ -12,7 +12,7 @@ git clone --single-branch -b tbclient-2.5.0 https://github.com/Edikws/gg.git TBC
 if ($LASTEXITCODE -eq 0) { cd .\TBClient-250; .\build.cmd }
 ```
 
-`build.cmd` получает [исходники 2.5.0](https://github.com/CS-NextClient/NextClient/tree/e040cc6fcfe46a78b105103d8193bcfbb092d4de), сверяет коммит, применяет `modern-250.patch` и собирает цель `gameui` с её зависимостями. Сборка ничего не устанавливает в игру. Результат находится в `upstream-250\out\bin\Release\cstrike\cl_dlls\GameUI.dll`. При повторном запуске скрипт проверяет, что патч применён. При изменении самого патча сохрани все правки в upstream-250, переименуй эту папку и повтори сборку.
+`build.cmd` получает [исходники 2.5.0](https://github.com/CS-NextClient/NextClient/tree/e040cc6fcfe46a78b105103d8193bcfbb092d4de), сверяет коммит, применяет `modern-250.patch` и собирает цель `gameui` с её зависимостями. Сборка ничего не устанавливает в игру. Результат находится в `upstream-250\out\bin\Release\cstrike\cl_dlls\GameUI.dll`. При повторном запуске скрипт проверяет, что патч применён. Для перехода с начального патча на версию с диагностикой предусмотрен upgrade-250.patch. При конфликте сохрани правки в upstream-250, переименуй эту папку и повтори сборку.
 
 ## Первая установка на ПК издателя
 
@@ -46,6 +46,12 @@ if ($LASTEXITCODE -eq 0) {
 
 Лаунчер сохраняет общий TB ID. У этой ветки своя очередь событий и настройки в %LOCALAPPDATA%\TBClientProfile\250. В [nDirect → TBClient](https://gc.top-boost.net/admin/tbclient) открой «Общая статистика», выбери «Сегодня» и нажми на ник. Для проверки достаточно одного подключения, выхода и закрытия игры. Найди свой сервер, источник и первые 16 символов SHA-256 новой GameUI. В «Сборках» можно назначить этому хешу локальное название. Подробности о привязке по UID и обработке неоднозначных совпадений есть в [TB-NDIRECT.md](TB-NDIRECT.md).
 
+## Проверка первого запуска
+
+Первая тестовая DLL с хешем `CB714E625F230AE1…` вызывает ошибку `0xC0000005` с предоставленной базой. Не публикуй её. Упаковщик и серверный скрипт отклоняют этот конкретный файл при любом номере ревизии. Следующий пример использует номер 2.
+
+Если эта DLL уже в тестовой копии, закрой игру и лаунчер. После обновления ветки запусти `.\build.cmd`, затем `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-TB250Menu.ps1`. Тест запускает новую DLL в отдельном временном каталоге без передачи событий TBClient. Только для этого запуска включается запись названий этапов меню в tb250-start.log. При повторе можно передать `-Reuse` с полным путём к созданному каталогу TB250-UITest. Папка останется на диске. Убедись, что видно меню, работают кнопки и игра закрывается нормально. Сам по себе работающий процесс этот тест не подтверждает.
+
 ## Подписанные обновления 2.5.0
 
 Адрес канала — https://gc.top-boost.net/tb/releases-250/release.json. Отдельный идентификатор TBClient-Windows-250-v1 входит в подписанный манифест. Обновляется только cstrike/cl_dlls/GameUI.dll. Для самого лаунчера и рисунков нужна отдельная поставка. При отсутствии манифеста обычный запуск использует установленное меню. Строгая проверка с --check при HTTP 404 возвращает код 3.
@@ -59,25 +65,25 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Prepare-TBPack.p
 if ($LASTEXITCODE -eq 0) { powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-TBLauncher.ps1 -LocalOnly -Revision 2 }
 ~~~
 
-Для **первой ревизии** после локального теста скопируй на свой сервер только скрипт и подписанный пакет в отдельный закрытый каталог. Замени server.example на адрес VDS.
+Для **проверенной ревизии 2** после локального теста скопируй на свой сервер только скрипт и подписанный пакет в отдельный закрытый каталог. Замени server.example на адрес VDS.
 
 ~~~powershell
 $server='root@server.example'
 ssh $server 'mkdir -m 700 -p /root/tb250'
-if ($LASTEXITCODE -eq 0) { scp -r .\tb250-publish.py "$env:LOCALAPPDATA\TBClientPublisher\250\pack-1" "${server}:/root/tb250/" }
+if ($LASTEXITCODE -eq 0) { scp -r .\tb250-publish.py "$env:LOCALAPPDATA\TBClientPublisher\250\pack-2" "${server}:/root/tb250/" }
 ~~~
 
 На VDS проверь пакет. Проверка читает путь к приложению, отпечаток открытого ключа из журнала установленного модуля TBClient и файлы пакета. Она не меняет сайт.
 
 ~~~bash
 cd /root/tb250
-python3 -I tb250-publish.py --check /root/tb250/pack-1
+python3 -I tb250-publish.py --check /root/tb250/pack-2
 ~~~
 
-Только если принято решение о публичной раздаче, команда `python3 -I tb250-publish.py --publish /root/tb250/pack-1` выложит DLL и подписанный манифест по HTTPS. Для возврата старой DLL подпиши её под новым большим номером. После публикации проверь загрузку и повторное применение в отдельной временной папке.
+Только если принято решение о публичной раздаче, команда `python3 -I tb250-publish.py --publish /root/tb250/pack-2` выложит DLL и подписанный манифест по HTTPS. Для возврата старой DLL подпиши её под новым большим номером. После публикации проверь загрузку и повторное применение в отдельной временной папке.
 
 ~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-TBLauncher.ps1 -Revision 1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-TBLauncher.ps1 -Revision 2
 ~~~
 
 ## Проверки исходников

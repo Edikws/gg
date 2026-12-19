@@ -170,6 +170,9 @@ try {
             throw 'The 2.5.0 Modern menu identifier is missing. Verify the GameUI.dll build.'
         }
         $digest=Get-Sha256 $bytes
+        if ($digest -eq 'CB714E625F230AE16A557BBE194EDEF11F66D89F1E787212AB47D2E4361F85EA') {
+            throw 'This GameUI failed the 2.5.0 launch test. Compile and test another build.'
+        }
         if (!$written.ContainsKey($digest)) {
             Write-New (Join-Path $filesDir "$digest.bin") $bytes
             $written[$digest]=$true
