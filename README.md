@@ -68,7 +68,7 @@ python3 -I /root/tb250-menu/tb250-native-check.py --hours 1
 
 ## Проверка на VDS одной командой
 
-После выхода из игры вместо ручной передачи можно выполнить в Windows PowerShell следующий пример, заменив адрес на IPv4 своего VDS с nDirect.
+Проверку пакета можно запускать с открытой игрой. Для сопоставления входа сначала выйди из игры и дождись отправки события выхода. Вместо ручной передачи можно выполнить в Windows PowerShell следующий пример, заменив адрес на IPv4 своего VDS с nDirect.
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Test-TB250Services.ps1 -Vds 192.0.2.1 -Revision 1 -Hours 1

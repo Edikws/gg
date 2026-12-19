@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Run interactively on the publisher PC after leaving the game.
+# Run interactively on the publisher PC. Only closed sessions can be matched.
 # Stage ONLY the two diagnostic scripts, envelope and menu on the specified nDirect VDS.
 # No publication, service restart, game launch or database writes.
 [CmdletBinding()]
@@ -14,10 +14,15 @@ $ip=$null
 if (![Net.IPAddress]::TryParse($Vds,[ref]$ip) -or
     $ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or
     $ip.ToString() -cne $Vds) { throw 'Use the IPv4 address of your nDirect VDS.' }
-if (Get-Process cstrike,TBClient -ErrorAction SilentlyContinue) { throw 'Exit the game and wait for TBClient to finish.' }
 $scp=(Get-Command scp.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $ssh=(Get-Command ssh.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $root=[Environment]::GetFolderPath('LocalApplicationData')
+$sharePath=Join-Path $root 'TBClientProfile\250\sharing.txt'
+$enabled=[IO.File]::Exists("$root\TBClient-Test-250\tb-collector.enabled") -and
+    [IO.File]::Exists($sharePath) -and [IO.File]::ReadAllText($sharePath).Trim() -ceq 'Yes'
+if (Get-Process cstrike,TBClient -ErrorAction SilentlyContinue) {
+    Write-Host 'Continuing. An open session may appear as missing_exit until the game closes.'
+}
 $pack="$root\TBClientPublisher\menu-250\pack-$Revision"
 # Check the package with the actual 2.5.0 launcher before using its fixed file list.
 & "$PSScriptRoot\Test-TBLauncher.ps1" -LocalOnly -Revision $Revision
@@ -54,4 +59,5 @@ if ($LASTEXITCODE -ne 0) { throw 'SCP failed. No checks started.' }
 $command="cd $remote && printf '%s\n' "+($checks -join ' ')+" | sha256sum -c - && python3 -I tb250-native-check.py --hours $Hours && python3 -I tb250-publish.py --check $remote"
 & $ssh $target $command
 if ($LASTEXITCODE -ne 0) { throw 'VDS check failed. Nothing published.' }
+Write-Host "TBClient 2.5.0 sharing enabled: $enabled"
 Write-Host "[OK] Checked only. No release published. Private folder: $remote"
