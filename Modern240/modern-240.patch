@@ -1,0 +1,82 @@
+diff --git a/nextclient/gameui/src/GameUi/BasePanel.cpp b/nextclient/gameui/src/GameUi/BasePanel.cpp
+index 7fb2110..72215fe 100644
+--- a/nextclient/gameui/src/GameUi/BasePanel.cpp
++++ b/nextclient/gameui/src/GameUi/BasePanel.cpp
+@@ -342,6 +342,8 @@ static CBackgroundMenuButton *CreateMenuButton(CBasePanel *parent, const char *p
+     return pButton;
+ }
+ 
++#include "../../../../../Modern240/ModernPanel.inc"
++
+ CBasePanel::CBasePanel(void) : vgui2::Panel(NULL, "BaseGameUIPanel")
+ {
+     g_pBasePanel = this;
+@@ -371,6 +373,8 @@ CBasePanel::CBasePanel(void) : vgui2::Panel(NULL, "BaseGameUIPanel")
+     CreateBackGround();
+     CreateToolbar();
+     CreateMainMenuBrowser();
++    TBInitList();
++    for (int i = 0; i < 14; ++i) tbActions[i] = new TBAction(this, i);
+ 
+     SetMenuAlpha(0);
+ 
+@@ -385,6 +389,8 @@ KeyValues *CBasePanel::GetConsoleControlSettings(void)
+ 
+ CBasePanel::~CBasePanel(void)
+ {
++    for (auto& button : tbActions) button = nullptr;
++    tbList.clear();
+     g_pBasePanel = NULL;
+ }
+ 
+@@ -404,6 +410,8 @@ void CBasePanel::PaintBackground(void)
+         DrawBackgroundImage();
+     }
+ 
++    if (TBShowDesktop(m_bLevelLoading)) modern::background();
++
+     if (m_flBackgroundFillAlpha)
+     {
+         int swide, stall;
+@@ -769,6 +777,7 @@ void CBasePanel::RunFrame(void)
+ 
+     vgui2::GetAnimationController()->UpdateAnimations(engine->GetAbsoluteTime());
+     UpdateBackgroundState();
++    TBDesktop(TBShowDesktop(m_bLevelLoading));
+ }
+ 
+ void CBasePanel::PerformLayout(void)
+@@ -794,7 +803,12 @@ void CBasePanel::PerformLayout(void)
+     if (m_pGameLogo)
+         m_pGameLogo->SetPos(m_iGameMenuPos.x + m_pGameLogo->GetOffsetX(), idealMenuY - m_pGameLogo->GetTall() + m_pGameLogo->GetOffsetY());
+ 
+-    m_pGameMenu->SetPos(m_iGameMenuPos.x, idealMenuY);
++    // CGameMenu::SetVisible(false) only moves the panel back. Keep it off the
++    // desktop and restore the original position and input on pause.
++    const bool paused = GameUI().IsInLevel();
++    m_pGameMenu->SetPos(paused ? m_iGameMenuPos.x : -menuWide - wide, idealMenuY);
++    m_pGameMenu->SetMouseInputEnabled(paused);
++    m_pGameMenu->SetKeyBoardInputEnabled(paused);
+ 
+     if (m_bInitialLoading)
+     {
+@@ -811,6 +825,13 @@ void CBasePanel::ApplySchemeSettings(vgui2::IScheme *pScheme)
+ {
+     BaseClass::ApplySchemeSettings(pScheme);
+ 
++    s_tbMenuFont = pScheme->GetFont("DefaultBold", false);
++    if (!s_tbMenuFont) s_tbMenuFont = pScheme->GetFont("Default", false);
++    const auto accent = GetSchemeColor("MainMenu.ArmedTextColor", Color(255, 143, 40, 255), pScheme);
++    tbAccent = (accent.r() << 16) | (accent.g() << 8) | accent.b();
++    const char* height = pScheme->GetResourceString("MainMenu.MenuItemHeight");
++    tbCompact = height && atoi(height) == 24;
++
+     m_iGameMenuInset = atoi(pScheme->GetResourceString("MainMenu.Inset"));
+     m_iGameMenuInset *= 2;
+ 
+@@ -1547,3 +1568,5 @@ void CBasePanel::CloseBaseDialogs(void)
+     if (m_hCreateMultiplayerGameDialog.Get())
+         m_hCreateMultiplayerGameDialog->Close();
+ }
++
++#include "../../../../../Modern240/CardBridge.inc"

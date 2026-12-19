@@ -164,7 +164,11 @@ namespace TBClientLauncher
             Label(g,"Серверы",30,213,205,42,24,text,true,false);
             Label(g,feedStatus,234,218,363,35,13,dim,false,true);
             using (var line = new Pen(Rgb(42,50,63))) g.DrawLine(line,32,535,W-32,535);
+#if TB_MODERN_240
+            Label(g,"TBClient 2.4.0   /   Modern",30,546,218,28,14,text,true,false);
+#else
             Label(g,"TBClient 2.4.0   /   Меню "+revision,30,546,218,28,14,text,true,false);
+#endif
             string state = unpublished ? "Установлено локально" :
                 offline ? "Проверка пропущена" : "Обновления проверены";
             Label(g,state+"   ·   v"+Program.Version,30,575,218,25,12,dim,false,false);

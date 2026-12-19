@@ -14,7 +14,11 @@ namespace TBClientLauncher
         private static readonly string[] Original = { "radar320", "radar640", "radaropaque640" };
         private static readonly string[] Rings = { "tbr1s", "tbr1l", "tbr1o" };
         private static readonly string[] Grid = { "tbr2s", "tbr2l", "tbr2o" };
+#if TB_MODERN_240
+        private const string GameUI = ModernBuild.MenuHash;
+#else
         private const string GameUI = "A958CD838426C13EC1EBFFCBE66F644BDA319C1DECB13B9814E9C3AB1CD300CA";
+#endif
         private const string Unknown = "Формат классического радара не распознан. Проверь cstrike\\sprites\\hud.txt и исходные SPR.";
 
         // Draw at pixel centers. Transparent texels are black in additive mode,
@@ -159,7 +163,11 @@ namespace TBClientLauncher
         private static string Folder(string game)
         {
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+#if TB_MODERN_240
+            string root = Path.Combine(local, ModernBuild.Folder);
+#else
             string root = Path.Combine(local, "TBClient-Test-240");
+#endif
             if (String.IsNullOrWhiteSpace(game) || !Regex.IsMatch(local, @"\A[A-Za-z]:\\") ||
                 !String.Equals(game.TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase) ||
                 (Read(Path.Combine(root, "tb-base-240.txt")) ?? "").TrimEnd('\r', '\n') != "TBClient-Menu-240-v1")

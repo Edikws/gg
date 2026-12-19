@@ -127,7 +127,11 @@ namespace TBClientLauncher
         private static void Change(string game, int accent, bool compact, bool restore)
         {
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+#if TB_MODERN_240
+                ModernBuild.Folder);
+#else
                 "TBClient-Test-240");
+#endif
             if (String.IsNullOrWhiteSpace(game) || Path.GetPathRoot(root).Length != 3 ||
                 !String.Equals(Path.GetFullPath(game).TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Для настройки меню нужна тестовая копия TBClient 2.4.0.");

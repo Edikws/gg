@@ -270,12 +270,25 @@ namespace TBClientLauncher
             return DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) + "\t" + kind + "\t\t\t\t\n";
         }
 
+#if TB_MODERN_240
+        private ModernCards cards;
+        internal void CloseCards()
+        {
+            if (cards != null) cards.Dispose();
+            cards = null;
+        }
+#endif
         public void CheckNativeMenu()
         {
             using (var input = File.OpenRead(Path.Combine(game, @"cstrike\cl_dlls\GameUI.dll")))
             using (var sha = SHA256.Create())
+#if TB_MODERN_240
+                if (Hex(sha.ComputeHash(input)) != ModernBuild.MenuHash)
+                    throw new InvalidDataException("GameUI.dll не совпадает с этой сборкой Modern 2.4.0.");
+#else
                 if (Hex(sha.ComputeHash(input)) != "A958CD838426C13EC1EBFFCBE66F644BDA319C1DECB13B9814E9C3AB1CD300CA")
                     throw new InvalidDataException("Для этой версии требуется оригинальная GameUI.dll из комплекта 2.4.0.");
+#endif
             if (!File.Exists(Path.Combine(game, @"cstrike\resource\GameMenu.res")))
                 throw new FileNotFoundException("Отсутствует GameMenu.res. Проверь установку меню 2.4.0.");
         }
@@ -314,9 +327,19 @@ namespace TBClientLauncher
                 WriteBytes(Path.ChangeExtension(log, ".json"), Json(new Metadata { uid = Uid(), build = build, start = 0 }));
                 File.WriteAllText(log, Marker("launch"), Utf8);
             }
-            try { return Process.Start(info); }
+            try
+            {
+#if TB_MODERN_240
+                cards = new ModernCards();
+                cards.Attach(info);
+#endif
+                return Process.Start(info);
+            }
             catch
             {
+#if TB_MODERN_240
+                CloseCards();
+#endif
                 if (sharing)
                 {
                     File.Delete(log);

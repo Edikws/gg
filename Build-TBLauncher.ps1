@@ -1,10 +1,13 @@
 #requires -Version 5.1
 # Offline build for Windows PowerShell and .NET Framework 4.8.
 [CmdletBinding()]
-param([ValidateNotNullOrEmpty()][string]$Artwork, [switch]$DesktopShortcut, [switch]$ShortcutOnly)
+param([ValidateNotNullOrEmpty()][string]$Artwork, [switch]$DesktopShortcut, [switch]$ShortcutOnly,
+      [ValidatePattern('\A[A-F0-9]{64}\z')][string]$ModernHash)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Use Windows PowerShell 5.1 on Windows.' }
+$modern=$PSBoundParameters.ContainsKey('ModernHash')
+if ($modern -and ($ShortcutOnly -or $DesktopShortcut)) { throw 'Use Test-TB240Modern.ps1 for a separate Modern shortcut.' }
 Add-Type -AssemblyName System.Drawing
 
 function Assert-Local([string]$Path) {
@@ -230,6 +233,14 @@ foreach ($name in $inputs) {
 $output="$PSScriptRoot\out-240"
 if (!(Test-Entry $PSScriptRoot 'out-240')) { [void][IO.Directory]::CreateDirectory($output) }
 Assert-Folder $output
+if ($modern) {
+    $panel="$PSScriptRoot\upstream-240\out\bin\Release\cstrike\cl_dlls\GameUI.dll"
+    Assert-File $panel
+    if ((Get-FileHash -LiteralPath $panel).Hash -cne $ModernHash) { throw 'Different Modern GameUI build.' }
+    $output=Join-Path $output 'modern'
+    [void][IO.Directory]::CreateDirectory($output)
+    Assert-Folder $output
+}
 $target="$output\TBClient.exe"
 $leaf='.launcher-'+[guid]::NewGuid().ToString('N')
 $stage="$output\$leaf"
@@ -239,6 +250,15 @@ if (Test-Entry $output $leaf) { throw 'Build directory collision.' }
 [void][IO.Directory]::CreateDirectory($stage)
 Assert-Folder $stage
 try {
+    if ($modern) {
+        Assert-File "$PSScriptRoot\Modern240\ModernCards.cs"
+        $options+='/define:TB_MODERN_240'
+        $options+="$PSScriptRoot\Modern240\ModernCards.cs"
+        # The separate executable pins one build, independently of any editable marker.
+        $cs='namespace TBClientLauncher { internal static class ModernBuild { internal const string Folder="TBClient-Modern-240"; internal const string MenuHash="'+$ModernHash+'"; } }'
+        [IO.File]::WriteAllText("$stage\ModernBuild.cs",$cs,[Text.Encoding]::ASCII)
+        $options+="$stage\ModernBuild.cs"
+    }
     New-LauncherIcon "$stage\TBClient.ico"
     $sheet="$PSScriptRoot\art\modern.jpg.b64"
     Assert-File $sheet
@@ -309,7 +329,7 @@ try {
 } finally {
     try {
         Assert-Folder $stage
-        foreach ($fileName in @('TBClient.exe','TBClient.ico','Harbor.jpg','Scenes.jpg')) {
+        foreach ($fileName in @('TBClient.exe','TBClient.ico','Harbor.jpg','Scenes.jpg','ModernBuild.cs')) {
             if (Test-Entry $stage $fileName) {
                 Assert-File "$stage\$fileName"
                 [IO.File]::Delete("$stage\$fileName")

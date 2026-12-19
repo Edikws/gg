@@ -76,10 +76,18 @@ namespace TBClientLauncher
             if ((config.Check && config.Profile) || (!config.Check && config.AutoClose))
                 throw new ArgumentException(usage);
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+#if TB_MODERN_240
+            var modernRoot = Path.Combine(local, ModernBuild.Folder);
+            config.Game = Path.GetFullPath(config.Game ?? modernRoot).TrimEnd('\\','/');
+            if (!String.Equals(config.Game, modernRoot, StringComparison.OrdinalIgnoreCase) ||
+                File.ReadAllText(Path.Combine(modernRoot, "tb-modern-240.txt")) != ModernBuild.MenuHash)
+                throw new InvalidDataException("Для этой сборки нужна отдельная папка TBClient-Modern-240 с её версией меню.");
+#else
             if (config.Game==null)
                 config.Game=DefaultGame(AppDomain.CurrentDomain.BaseDirectory,
                     Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),local);
             config.Game=Path.GetFullPath(config.Game).TrimEnd('\\','/');
+#endif
             if (config.Game.Length<4 || config.Game[1]!=':' || config.Game[2]!='\\' ||
                 !Directory.Exists(config.Game))
                 throw new DirectoryNotFoundException("Не найдена папка TBClient.\n"+config.Game);
@@ -95,7 +103,11 @@ namespace TBClientLauncher
 
     internal static class Program
     {
+#if TB_MODERN_240
+        internal const string Version="0.1.6 Modern";
+#else
         internal const string Version="0.1.6";
+#endif
         internal static void CheckIdle()
         {
             Process[] processes=Process.GetProcessesByName("cstrike");
@@ -124,6 +136,11 @@ namespace TBClientLauncher
                         if (!owns) throw new InvalidOperationException("TBClient уже запущен. Сначала закрой игру и лаунчер.");
                         if (!opt.Probe) CheckIdle();
                         var player=new PlayerSession(opt.Game);
+#if TB_MODERN_240
+                        player.CheckNativeMenu();
+                        try
+                        {
+#endif
                         if (opt.Profile)
                         {
                             // Profile mode skips PackUpdater but must enforce the same base.
@@ -166,9 +183,17 @@ namespace TBClientLauncher
                                 }
                                 try { player.Track(game); }
                                 catch (Exception) { /* A statistics error must not interrupt the game. */ }
+#if TB_MODERN_240
+                                // Continue the live cards even when statistics are off.
+                                game.WaitForExit();
+#endif
                             }
                         }
                         return status;
+#if TB_MODERN_240
+                        }
+                        finally { player.CloseCards(); }
+#endif
                     }
                     finally { if (owns) mutex.ReleaseMutex(); }
                 }
