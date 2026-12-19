@@ -78,7 +78,7 @@ namespace TBClientLauncher
                 cancel.ThrowIfCancellationRequested();
                 if (checkOnly || error is OperationCanceledException) throw;
                 string reason = error.Message.Replace('\r', ' ').Replace('\n', ' ');
-                progress("offline", reason.Substring(0, Math.Min(140, reason.Length)), 0, 0);
+                progress(error is NoReleaseException ? "unpublished" : "offline", reason.Substring(0, Math.Min(140, reason.Length)), 0, 0);
             }
             finally
             {

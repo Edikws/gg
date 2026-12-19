@@ -32,7 +32,7 @@ int _wgetenv_s(size_t *n, wchar_t *path, size_t, const wchar_t *) {
 int _wfopen_s(FILE **f, const wchar_t *, const wchar_t *) {
     *f = fopen("events.tsv","ab"); return !*f;
 }
-''' + code[code.index("#pragma once") + len("#pragma once"):] + block(
+''' + code[code.rindex("#pragma once") + len("#pragma once"):] + block(
         "struct TBEntry", "static std::string TBFetch();") + r'''
 struct Slot {
     std::string address;

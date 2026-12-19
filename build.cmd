@@ -34,6 +34,7 @@ echo [SOURCE] NextClient 2.5.0 - TBClient Modern
 set "REV=e040cc6fcfe46a78b105103d8193bcfbb092d4de"
 set "NEXTCLIENT_INSTALL_DIR="
 set "PATCH=%CD%\modern-250.patch"
+set "UPGRADE=%CD%\upgrade-250.patch"
 if not exist "%PATCH%" exit /b 1
 if exist upstream-250 goto verify
 git clone --config core.autocrlf=false --no-checkout --single-branch --branch 2.5.0 https://github.com/CS-NextClient/NextClient.git upstream-250 || exit /b 1
@@ -51,8 +52,15 @@ if not exist CMakeLists.txt git checkout --detach "%REV%" || exit /b 1
 git submodule update --init --recursive || exit /b 1
 git lfs pull || exit /b 1
 git apply --reverse --check --index "%PATCH%" 2>nul && goto configured
+git apply --check --index "%UPGRADE%" 2>nul && goto upgrade
 git apply --check --index "%PATCH%" || goto dirty
 git apply --index "%PATCH%" || exit /b 1
+goto configured
+:upgrade
+git apply --index "%UPGRADE%" || exit /b 1
+git apply --reverse --check --index "%PATCH%" && goto configured
+git apply --reverse --index "%UPGRADE%" || exit /b 1
+goto dirty
 :configured
 echo [OK] Modern R3.2 patch on %REV%
 if not exist vcpkg\vcpkg.exe call vcpkg\bootstrap-vcpkg.bat -disableMetrics || exit /b 1

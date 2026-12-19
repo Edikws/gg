@@ -26,7 +26,7 @@ namespace TBClientLauncher
         CancellationTokenSource cancel;
         string heading="Проверяем обновления", detail="Подключение к серверу TOP-BOOST.NET", revision="";
         double ratio=-1;
-        bool running, closing, blocked, failed, offline, dragging;
+        bool running, closing, blocked, failed, offline, unpublished, dragging;
         Point grab;
         internal int Result=2;
         internal Process GameProcess;
@@ -152,6 +152,7 @@ namespace TBClientLauncher
                         break;
                     case "install": ShowStatus("Устанавливаем обновление","Проверяем целостность файлов",-1); break;
                     case "current": revision=info; break;
+                    case "unpublished": unpublished=true; offline=true; break;
                     case "offline": offline=true; break;
                 }
             });
@@ -160,7 +161,7 @@ namespace TBClientLauncher
         async void BeginCheck()
         {
             if (running) return;
-            running=true; failed=offline=false;
+            running=true; failed=offline=unpublished=false;
             retryButton.Visible=false;
             stopButton.Text="Отмена";
             SetBlocked(false);
@@ -175,7 +176,9 @@ namespace TBClientLauncher
                 SetBlocked(false);
                 if (!opt.Probe && !File.Exists(Path.Combine(opt.Game,"cstrike.exe")))
                     throw new FileNotFoundException("В папке игры нет cstrike.exe. Проверь установку TBClient.");
-                if (offline)
+                if (unpublished)
+                    ShowStatus("Запускаем игру","Установлена ревизия "+revision+". В канале 2.5.0 пока нет доступного выпуска.",1);
+                else if (offline)
                     ShowStatus("Обновление пропущено","Запускаем установленную версию. Повторим проверку при следующем запуске.",0);
                 else
                     ShowStatus(opt.Check?"Версия актуальна":"Запускаем игру","TBClient 2.5.0   ·   Ревизия "+revision,1);

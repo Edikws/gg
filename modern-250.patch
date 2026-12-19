@@ -1,5 +1,5 @@
 diff --git a/nextclient/gameui/src/GameUi/BasePanel.cpp b/nextclient/gameui/src/GameUi/BasePanel.cpp
-index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0c4cecc2d 100644
+index 7fb21107c88120f17cea6e54a51f56fa4731ee85..07690dde5d6d0de5db2f9157294438e76c97d6d6 100644
 --- a/nextclient/gameui/src/GameUi/BasePanel.cpp
 +++ b/nextclient/gameui/src/GameUi/BasePanel.cpp
 @@ -1,4 +1,9 @@
@@ -12,15 +12,17 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
  #include "GameUINext.h"
  #include "BasePanel.h"
  
-@@ -44,6 +49,7 @@
+@@ -43,7 +48,9 @@
+ 
  // undef windows stuff
  #undef PostMessage
++#include "TB250Startup.h"
  
 +static vgui2::HFont s_tbMenuFont = 0;
  static CBasePanel *g_pBasePanel = NULL;
  static float g_flAnimationPadding = 0.01f;
  
-@@ -68,13 +74,12 @@ void CGameMenuItem::ApplySchemeSettings(vgui2::IScheme *pScheme)
+@@ -68,13 +75,12 @@ void CGameMenuItem::ApplySchemeSettings(vgui2::IScheme *pScheme)
  
      auto bwFgColor = GetSchemeColor("InGameDesktop/MenuColor", pScheme);
      auto bwFgDefaultColor = bwFgColor;
@@ -35,7 +37,7 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
      SetDepressedColor(GetSchemeColor("MainMenu.DepressedTextColor", bwDepressedColor, pScheme), Color(75, 75, 75, 200));
      SetContentAlignment(Label::a_west);
  
-@@ -90,7 +95,9 @@ void CGameMenuItem::ApplySchemeSettings(vgui2::IScheme *pScheme)
+@@ -90,7 +96,9 @@ void CGameMenuItem::ApplySchemeSettings(vgui2::IScheme *pScheme)
      else
          SetFont(pScheme->GetFont("MenuLarge", IsProportional()));
  
@@ -46,7 +48,7 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
      SetArmedSound("UI/buttonrollover.wav");
      SetDepressedSound("UI/buttonclick.wav");
      SetReleasedSound("UI/buttonclickrelease.wav");
-@@ -103,7 +110,30 @@ void CGameMenuItem::ApplySchemeSettings(vgui2::IScheme *pScheme)
+@@ -103,7 +111,30 @@ void CGameMenuItem::ApplySchemeSettings(vgui2::IScheme *pScheme)
  
  void CGameMenuItem::PaintBackground(void)
  {
@@ -78,7 +80,7 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
  }
  
  void CGameMenuItem::SetRightAlignedText(bool state)
-@@ -154,6 +184,14 @@ public:
+@@ -154,6 +185,14 @@ public:
          if(Q_strlen(strMenuItemHeight))
              SetMenuItemHeight(atoi(strMenuItemHeight));
  
@@ -93,7 +95,7 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
          SetBgColor(Color(0, 0, 0, 0));
          SetBorder(NULL);
          SetPaintBackgroundEnabled(false);
-@@ -342,6 +380,439 @@ static CBackgroundMenuButton *CreateMenuButton(CBasePanel *parent, const char *p
+@@ -342,8 +381,444 @@ static CBackgroundMenuButton *CreateMenuButton(CBasePanel *parent, const char *p
      return pButton;
  }
  
@@ -489,12 +491,13 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
 +
 +static void TBDesktop(bool show)
 +{
-+    if (!tbActions[0]) return;
++    if (!engine || !tbActions[0]) return;
 +    if (!show)
 +    {
 +        for (auto* b : tbActions) if (b->IsVisible()) b->SetVisible(false);
 +        return;
 +    }
++    TB250_STEP("desktop.refresh");
 +    TBRefresh();
 +    modern::Layout l;
 +    int m=l.margin,g=l.gap;
@@ -504,6 +507,7 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
 +    int start=m+nav;
 +    int cards=(panel-3*g)/4;
 +    int count=tbList.size()>4?4:static_cast<int>(tbList.size());
++    TB250_STEP("desktop.ping");
 +    const double now=engine->GetAbsoluteTime();
 +    for(int i=0;i<4;++i){
 +        if(i<count) tbDetails[i].Tick(tbList[i].endpoint,now);
@@ -532,17 +536,30 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
 +
  CBasePanel::CBasePanel(void) : vgui2::Panel(NULL, "BaseGameUIPanel")
  {
++    TB250_STEP("panel.ctor");
      g_pBasePanel = this;
-@@ -367,6 +838,8 @@ CBasePanel::CBasePanel(void) : vgui2::Panel(NULL, "BaseGameUIPanel")
+     m_bLevelLoading = false;
+     m_eBackgroundState = BACKGROUND_INITIAL;
+@@ -366,10 +841,18 @@ CBasePanel::CBasePanel(void) : vgui2::Panel(NULL, "BaseGameUIPanel")
+     m_pGameMenu = NULL;
      m_pGameLogo = NULL;
  
++    TB250_STEP("panel.menu");
      CreateGameMenu();
++    TB250_STEP("panel.list");
 +    TBInitList();
++    TB250_STEP("panel.actions");
 +    for (int i=0; i<14; ++i) tbActions[i] = new TBAction(this,i);
      // CreateGameLogo();
++    TB250_STEP("panel.bg");
      CreateBackGround();
++    TB250_STEP("panel.tools");
      CreateToolbar();
-@@ -385,9 +858,19 @@ KeyValues *CBasePanel::GetConsoleControlSettings(void)
++    TB250_STEP("panel.browser");
+     CreateMainMenuBrowser();
+ 
+     SetMenuAlpha(0);
+@@ -385,11 +868,23 @@ KeyValues *CBasePanel::GetConsoleControlSettings(void)
  
  CBasePanel::~CBasePanel(void)
  {
@@ -561,26 +578,50 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
 +
  void CBasePanel::PaintBackground(void)
  {
++    if (!engine || !m_pGameMenu) return;
++    TB250_STEP("panel.paint");
      if (!m_hOptionsDialog.Get())
-@@ -404,6 +887,9 @@ void CBasePanel::PaintBackground(void)
+     {
+         m_hOptionsDialog = new COptionsDialog(this);
+@@ -404,6 +899,13 @@ void CBasePanel::PaintBackground(void)
          DrawBackgroundImage();
      }
  
 +    if (TBShowDesktop(m_bLevelLoading))
++    {
++        TB250_STEP("panel.modern");
 +        modern::background();
++        TB250_STEP("panel.drawn");
++    }
 +
      if (m_flBackgroundFillAlpha)
      {
          int swide, stall;
-@@ -769,6 +1255,7 @@ void CBasePanel::RunFrame(void)
+@@ -761,6 +1263,8 @@ CGameMenu *CBasePanel::RecursiveLoadGameMenu(vgui2::Panel *parent, KeyValues *da
+ 
+ void CBasePanel::RunFrame(void)
+ {
++    if (!engine || !m_pGameMenu) return;
++    TB250_STEP("panel.frame");
+     if (!IsVisible())
+         return;
+ 
+@@ -769,10 +1273,14 @@ void CBasePanel::RunFrame(void)
  
      vgui2::GetAnimationController()->UpdateAnimations(engine->GetAbsoluteTime());
      UpdateBackgroundState();
++    TB250_STEP("panel.desktop");
 +    TBDesktop(TBShowDesktop(m_bLevelLoading));
  }
  
  void CBasePanel::PerformLayout(void)
-@@ -783,6 +1270,8 @@ void CBasePanel::PerformLayout(void)
+ {
++    if (!engine || !m_pGameMenu) return;
++    TB250_STEP("panel.layout");
+     BaseClass::PerformLayout();
+ 
+     int wide, tall;
+@@ -783,6 +1291,8 @@ void CBasePanel::PerformLayout(void)
  
      int idealMenuY = tall - menuTall - m_iGameMenuInset;
      //int idealMenuY = tall / 2 - menuTall/2 - m_iGameMenuInset;
@@ -589,7 +630,7 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
      int yDiff = idealMenuY - m_iGameMenuPos.y;
  
      for (int i = 0; i < m_pGameMenuButtons.Count(); ++i)
-@@ -794,7 +1283,7 @@ void CBasePanel::PerformLayout(void)
+@@ -794,7 +1304,7 @@ void CBasePanel::PerformLayout(void)
      if (m_pGameLogo)
          m_pGameLogo->SetPos(m_iGameMenuPos.x + m_pGameLogo->GetOffsetX(), idealMenuY - m_pGameLogo->GetTall() + m_pGameLogo->GetOffsetY());
  
@@ -598,7 +639,7 @@ index 7fb21107c88120f17cea6e54a51f56fa4731ee85..84cc1a99931f9b32867128500fab1bd0
  
      if (m_bInitialLoading)
      {
-@@ -1547,3 +2036,94 @@ void CBasePanel::CloseBaseDialogs(void)
+@@ -1547,3 +2057,94 @@ void CBasePanel::CloseBaseDialogs(void)
      if (m_hCreateMultiplayerGameDialog.Get())
          m_hCreateMultiplayerGameDialog->Close();
  }
@@ -707,25 +748,99 @@ index c0f7e6cb7d7c37489e5f3dcc8fb24c0d96576108..15f7c5c95bde07b69c0b8840e8e39d20
      bool InvokeRunMenuCommand(const char* command);
      bool InvokeDequeueGameMenuServer(servernetadr_t* address);
 diff --git a/nextclient/gameui/src/GameUi/GameUi.cpp b/nextclient/gameui/src/GameUi/GameUi.cpp
-index b45bfdc02e70505634593e31dba3cd96eb9676f3..ef515feec660815695c646ce947b9e17244c5eeb 100644
+index b45bfdc02e70505634593e31dba3cd96eb9676f3..5223f603cdb5774f806ca73fd56b62b1a540d71d 100644
 --- a/nextclient/gameui/src/GameUi/GameUi.cpp
 +++ b/nextclient/gameui/src/GameUi/GameUi.cpp
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  #include "GameUi.h"
 +#include "TBTrace.h"
++#include "TB250Startup.h"
  
  #include <sys/types.h>
  #include <direct.h>
-@@ -133,6 +134,8 @@ CGameUI::~CGameUI()
+@@ -120,9 +122,11 @@ EXPOSE_SINGLE_INTERFACE_GLOBALVAR(CGameUI, IGameUI, GAMEUI_INTERFACE_VERSION_GS,
+ 
+ CGameUI::CGameUI()
+ {
++    TB250_STEP("ui.ctor");
+     m_szPreviousStatusText[0] = 0;
+     m_bLoadlingLevel = false;
+     task_run_impl_ = std::make_shared<TaskCoroImpl>();
++    TB250_STEP("ui.tasks");
+     TaskCoro::Initialize(task_run_impl_);
+ }
+ 
+@@ -132,14 +136,20 @@ CGameUI::~CGameUI()
+ 
  void CGameUI::Initialize(CreateInterfaceFn *factories, int count)
  {
++    TB250_STEP("ui.init");
      g_MainWindow = GetActiveWindow();
 +    if (g_MainWindow != nullptr)
 +        SetWindowTextW(g_MainWindow, L"TBClient 2.5.0 | TOP-BOOST.NET");
  
++    TB250_STEP("ui.tier");
      ConnectTier1Libraries(factories, count);
      ConnectTier2Libraries(factories, count);
-@@ -224,6 +227,7 @@ void CGameUI::Start(cl_enginefuncs_s *engineFuncs, int interfaceVersion, void *s
+ 
++    TB250_STEP("ui.interfaces");
+     if (!vgui2::VGui_InitInterfacesList("GameUI", factories, count))
+         return;
+ 
++    TB250_STEP("ui.factory");
+     g_MainWindowProc = (WNDPROC)SetWindowLongPtr(g_MainWindow, GWLP_WNDPROC, (LONG_PTR)WindowGlobalProcedure);
+ 
+     for (int i = 0; i < count; ++i)
+@@ -148,9 +158,12 @@ void CGameUI::Initialize(CreateInterfaceFn *factories, int count)
+             g_pGameClientExports = (IGameClientExports*) factories[i](GAMECLIENTEXPORTS_INTERFACE_VERSION, NULL);
+     }
+ 
++    TB250_STEP("ui.browser");
+     g_pServerBrowser = (IServerBrowserEx*)CreateInterface(SERVERBROWSEREX_INTERFACE_VERSION, NULL);
++    TB250_STEP("ui.mini");
+     g_pEngineMini = (EngineMiniInterface*)Sys_GetFactory("next_engine_mini.dll")(ENGINE_MINI_INTERFACE_VERSION, NULL);
+ 
++    TB250_STEP("ui.translate");
+     g_pVGuiLocalize->AddFile(g_pFullFileSystem, "resource/gameui_%language%.txt");
+     g_pVGuiLocalize->AddFile(g_pFullFileSystem, "resource/valve_%language%.txt");
+     g_pVGuiLocalize->AddFile(g_pFullFileSystem, "resource/vgui_%language%.txt");
+@@ -181,7 +194,9 @@ void CGameUI::Initialize(CreateInterfaceFn *factories, int count)
+         g_pVGuiLocalize->AddFile(g_pFullFileSystem, "resource/vgui_%language%.txt");
+     }
+ 
++    TB250_STEP("ui.panel");
+     auto base_panel = new CBasePanel();
++    TB250_STEP("ui.bounds");
+     base_panel->SetBounds(0, 0, 400, 300);
+     base_panel->SetPaintBorderEnabled(false);
+     base_panel->SetPaintBackgroundEnabled(true);
+@@ -198,11 +213,13 @@ void CGameUI::Initialize(CreateInterfaceFn *factories, int count)
+     if (g_pServerBrowser)
+         g_pServerBrowser->SetParent(base_panel->GetVPanel());
+ 
++    TB250_STEP("ui.ready");
+     vgui2::surface()->SetAllowHTMLJavaScript(true);
+ }
+ 
+ void CGameUI::Start(cl_enginefuncs_s *engineFuncs, int interfaceVersion, void *system)
+ {
++    TB250_STEP("ui.start");
+     engine = engineFuncs;
+     g_pBaseSystem = (IBaseSystem*)system;
+ 
+@@ -214,16 +231,19 @@ void CGameUI::Start(cl_enginefuncs_s *engineFuncs, int interfaceVersion, void *s
+         g_pServerBrowser->Reactivate();
+     }
+ 
++    TB250_STEP("ui.extensions");
+     RegisterCommonJsApi(engineFuncs);
+     RegisterMatchmakingJsApi();
+     RegisterMatchmakingListingsJsApi();
+     LoadAcceptedDomainsForJsApiFromDisk("platform/accepted_domains.txt");
+ 
+     browserExtensionGameUiApi = new ContainerExtensionGameUiApi();
++    TB250_STEP("ui.started");
+ }
  
  void CGameUI::Shutdown(void)
  {
@@ -733,10 +848,12 @@ index b45bfdc02e70505634593e31dba3cd96eb9676f3..ef515feec660815695c646ce947b9e17
      vgui2::system()->SaveUserConfigFile();
  
      if (g_pServerBrowser)
-@@ -288,6 +292,13 @@ int CGameUI::HasExclusiveInput(void)
+@@ -288,6 +308,15 @@ int CGameUI::HasExclusiveInput(void)
  
  void CGameUI::RunFrame(void)
  {
++    if (!engine || !BasePanel() || !browserExtensionGameUiApi) return;
++    TB250_STEP("ui.frame");
 +    tbtrace::expirePending();
 +    if (tbtrace::bound && !m_bLoadlingLevel && !g_hLoadingDialog.Get() && IsInMultiplayer())
 +        tbtrace::playing(engine->pfnGetLevelName(), engine->pfnGetCvarString("name"));
@@ -747,7 +864,15 @@ index b45bfdc02e70505634593e31dba3cd96eb9676f3..ef515feec660815695c646ce947b9e17
      int wide, tall;
      vgui2::surface()->GetScreenSize(wide, tall);
      BasePanel()->SetSize(wide, tall);
-@@ -301,6 +312,8 @@ void CGameUI::RunFrame(void)
+@@ -295,12 +324,16 @@ void CGameUI::RunFrame(void)
+     if (BasePanel()->IsVisible())
+         BasePanel()->RunFrame();
+ 
++    TB250_STEP("ui.frame.browser");
+     browserExtensionGameUiApi->RunFrame();
+     task_run_impl_->OnUpdate();
++    TB250_STEP("ui.frame.done");
+ }
  
  void CGameUI::ConnectToServer(const char *game, int IP, int port)
  {
@@ -756,7 +881,7 @@ index b45bfdc02e70505634593e31dba3cd96eb9676f3..ef515feec660815695c646ce947b9e17
      if (g_pServerBrowser)
          g_pServerBrowser->ConnectToGame(IP, port);
  
-@@ -318,6 +331,8 @@ void CGameUI::ConnectToServer(const char *game, int IP, int port)
+@@ -318,6 +351,8 @@ void CGameUI::ConnectToServer(const char *game, int IP, int port)
  
  void CGameUI::DisconnectFromServer(void)
  {
@@ -765,7 +890,7 @@ index b45bfdc02e70505634593e31dba3cd96eb9676f3..ef515feec660815695c646ce947b9e17
      if (g_pServerBrowser)
          g_pServerBrowser->DisconnectFromGame();
  
-@@ -362,11 +377,18 @@ void CGameUI::LoadingStarted(const char *resourceType, const char *resourceName)
+@@ -362,11 +397,18 @@ void CGameUI::LoadingStarted(const char *resourceType, const char *resourceName)
      BasePanel()->OnLevelLoadingStarted(resourceName);
  }
  
@@ -786,7 +911,7 @@ index b45bfdc02e70505634593e31dba3cd96eb9676f3..ef515feec660815695c646ce947b9e17
      g_pBaseUI->HideGameUI();
  }
  
-@@ -392,6 +414,9 @@ int CGameUI::ContinueProgressBar(int progressPoint, float progressFraction)
+@@ -392,6 +434,9 @@ int CGameUI::ContinueProgressBar(int progressPoint, float progressFraction)
  
  void CGameUI::StopProgressBar(bool bError, const char *failureReason, const char *extendedReason)
  {
@@ -796,7 +921,7 @@ index b45bfdc02e70505634593e31dba3cd96eb9676f3..ef515feec660815695c646ce947b9e17
      if (!g_hLoadingDialog.Get() && bError)
          g_hLoadingDialog = new CLoadingDialog(BasePanel());
  
-@@ -453,6 +478,7 @@ bool CGameUI::IsServerBrowserValid(void)
+@@ -453,6 +498,7 @@ bool CGameUI::IsServerBrowserValid(void)
  
  void CGameUI::ActivateServerBrowser(void)
  {
@@ -804,6 +929,18 @@ index b45bfdc02e70505634593e31dba3cd96eb9676f3..ef515feec660815695c646ce947b9e17
      if (g_pServerBrowser)
      {
          if (!m_bServBrowserFirstActivatePassed)
+@@ -475,9 +521,10 @@ void CGameUI::ActivateServerBrowser(void)
+ 
+ bool CGameUI::IsInLevel(void)
+ {
++    if (!engine || !engine->pfnGetLevelName) return false;
+     const char *levelName = engine->pfnGetLevelName();
+ 
+-    if (levelName[0] != '\0')
++    if (levelName && levelName[0] != '\0')
+         return true;
+ 
+     return false;
 diff --git a/nextclient/gameui/src/GameUi/GameUi.h b/nextclient/gameui/src/GameUi/GameUi.h
 index 096e5d6c2de26a2fff0d6bb68d918dc693a44910..b2a3faf95213ef05d0f6f9308ccf473f9df2e287 100644
 --- a/nextclient/gameui/src/GameUi/GameUi.h
@@ -866,6 +1003,46 @@ index d4cc2954fa0dcf59fdb090c1d9efe5784109863f..07b70dae2574e0faae3dc6f7ebecbeb6
          engine->pfnClientCmd("disconnect\n");
  
          Close();
+diff --git a/nextclient/gameui/src/GameUi/TB250Startup.h b/nextclient/gameui/src/GameUi/TB250Startup.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f6fc81901bd9a1a0fe37c0e501aca56d2fffa3f
+--- /dev/null
++++ b/nextclient/gameui/src/GameUi/TB250Startup.h
+@@ -0,0 +1,34 @@
++#pragma once
++#include <windows.h>
++#include <cwchar>
++
++// Local diagnostic builds use a pre-created empty file beside cstrike.exe.
++// Never read game arguments, player details or process memory.
++namespace tb250
++{
++    template<size_t N>
++    inline bool mark(const char (&eventName)[N])
++    {
++        wchar_t enabled[2]{};
++        if (GetEnvironmentVariableW(L"TB250_UI_DIAG", enabled, 2) != 1 || enabled[0] != L'1')
++            return false;
++        wchar_t path[MAX_PATH]{};
++        const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
++        if (!n || n >= MAX_PATH) return false;
++        wchar_t* tail = std::wcsrchr(path, L'\\');
++        if (!tail || wcscpy_s(tail + 1, MAX_PATH - (tail + 1 - path), L"tb250-start.log"))
++            return false;
++        const DWORD attr = GetFileAttributesW(path);
++        if (attr == INVALID_FILE_ATTRIBUTES || (attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
++            return false;
++        HANDLE file = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
++                                  OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
++        if (file == INVALID_HANDLE_VALUE) return false;
++        DWORD written = 0;
++        WriteFile(file, eventName, static_cast<DWORD>(N - 1), &written, nullptr);
++        CloseHandle(file);
++        return true;
++    }
++}
++// Once per call site. In normal use only the first visit checks the opt-in flag.
++#define TB250_STEP(label) do { static const bool marked = tb250::mark(label "\n"); (void)marked; } while (false)
 diff --git a/nextclient/gameui/src/GameUi/TBTrace.h b/nextclient/gameui/src/GameUi/TBTrace.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..1a281d8ffc168be41e6d399bf0512b600042f9d5

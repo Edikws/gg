@@ -144,6 +144,26 @@ namespace TBClientLauncher
                         {
                             using (game)
                             {
+                                // Process.Start only confirms creation. Report an early failure
+                                // after the launcher window closes, even when sharing is off.
+                                int failure = 0;
+                                try
+                                {
+                                    if (game.WaitForExit(6000)) failure = game.ExitCode;
+                                }
+                                catch (InvalidOperationException) { }
+                                catch (System.ComponentModel.Win32Exception) { }
+                                if (failure != 0)
+                                {
+                                    status = 1;
+                                    string code = "0x" + failure.ToString("X8", CultureInfo.InvariantCulture);
+                                    string reason = code == "0xC0000005"
+                                        ? "При запуске произошла ошибка доступа к памяти."
+                                        : "Игра завершилась вскоре после запуска.";
+                                    MessageBox.Show("cstrike.exe  ·  " + code + "\n" + reason +
+                                        "\n\nПапка игры\n" + opt.Game + "\n\nЖурналы запуска\nlauncher.log и nitro_api.log",
+                                        "TBClient 2.5.0  /  Игра завершилась", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                }
                                 try { player.Track(game); }
                                 catch (Exception) { /* A statistics error must not interrupt the game. */ }
                             }
