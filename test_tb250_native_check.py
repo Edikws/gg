@@ -56,6 +56,21 @@ class Check(unittest.TestCase):
         with patch('subprocess.run', side_effect=AssertionError):
             self.assertEqual(mod['count'](ranges), [0,0,0])
 
+    def test_unclosed_recent_launch_is_separate(self):
+        self.session('open', 1500, None)
+        recent = []
+        stats, ranges = mod['windows'](self.db, 1000, 2000, open_ranges=recent)
+        self.assertEqual(stats['missing_exit'], 1)
+        self.assertEqual(stats['eligible_sessions'], 0)
+        self.assertEqual(ranges, [])
+        self.assertEqual([row[1:] for row in recent], [(1500,2000)])
+        later = []
+        mod['windows'](self.db, 1000, 5101, open_ranges=later)
+        self.assertEqual(later, [])
+        self.session('conflict', 1600, 1700, version='other')
+        mod['windows'](self.db, 1000, 2000, open_ranges=later)
+        self.assertEqual(later, [])
+
     def test_conflicts(self):
         self.session('a', 1010, 1070)
         self.session('b', 1060, 1090)

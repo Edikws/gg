@@ -37,7 +37,7 @@ try {
 """
 
 
-def windows(db, since, now):
+def windows(db, since, now, *, open_ranges=None):
     # Other builds are observed solely to rule out collisions with detailed TB sessions.
     events = db.execute('SELECT profile,session,seq,at,kind,uid,build FROM events '
                         'WHERE at BETWEEN ? AND ? LIMIT 50001', (since-3, now)).fetchall()
@@ -55,7 +55,7 @@ def windows(db, since, now):
     stats = dict(native_launches=0, missing_exit=0, recent_missing_exit_15m=0,
                  invalid_sequence=0, already_detailed=0, missing_uid=0,
                  ambiguous=0, eligible_sessions=0)
-    candidates = []
+    candidates, recent = [], []
     for key, rows in groups.items():
         rows.sort()
         uids = {r[3] for r in rows if r[3]}
@@ -70,6 +70,11 @@ def windows(db, since, now):
             stats['missing_exit'] += 1
             if rows[0][1] >= now-900:
                 stats['recent_missing_exit_15m'] += 1
+            # Separate observational counter, never an inferred exit or a paired join.
+            if (open_ranges is not None and len(rows) == 1 and rows[0][0] == 0
+                    and rows[0][1] >= now-3600 and len(uids) == 1
+                    and len(owners[next(iter(uids))]) == 1):
+                recent.append((next(iter(uids)), rows[0][1], key))
         elif ([(r[0], r[2], r[4]) for r in rows] != [(0, 'launch', BUILD), (1, 'exit', BUILD)]
               or rows[1][1] <= rows[0][1]):
             stats['invalid_sequence'] += 1
@@ -79,7 +84,7 @@ def windows(db, since, now):
             stats['ambiguous'] += 1
         else:
             candidates.append((next(iter(uids)), rows[0][1], rows[1][1], key))
-    if len(candidates) > 256:
+    if len(candidates) + len(recent) > 256:
         raise ValueError('range')
     result = []
     for uid, start, end, key in candidates:
@@ -87,6 +92,9 @@ def windows(db, since, now):
             stats['ambiguous'] += 1
             continue
         result.append((hashlib.sha256(uid.encode('ascii')).hexdigest(), start, end))
+    for uid, start, key in recent:
+        if not any(k != key and a <= now and b >= start-3 for a, b, k in spans[uid]):
+            open_ranges.append((hashlib.sha256(uid.encode('ascii')).hexdigest(), start, now))
     stats['eligible_sessions'] = len(result)
     return stats, result
 
@@ -125,16 +133,21 @@ def main():
     if not 1 <= args.hours <= 168:
         parser.error('Choose 1 to 168 hours.')
     now = int(time.time())
+    recent = []
     try:
         with closing(sqlite3.connect(DB.as_uri()+'?mode=ro', uri=True, timeout=3)) as db:
-            stats, ranges = windows(db, now-3600*args.hours, now)
+            stats, ranges = windows(db, now-3600*args.hours, now, open_ranges=recent)
     except (sqlite3.Error, TypeError, ValueError):
         sys.exit('Cannot read collector snapshot. Check tb.sqlite or use fewer hours.')
     try:
         matched, attempts, joined = count(ranges)
+        if recent:
+            _, observed, accepted = count(recent)
+            stats.update(unclosed_launches_checked=len(recent), same_uid_attempts_since_launch=observed,
+                         same_uid_joins_since_launch=accepted)
     except (OSError, subprocess.SubprocessError, ValueError, TypeError):
         sys.exit('Cannot read nDirect counters. Check the app container or use fewer hours.')
-    print(json.dumps(dict(hours=args.hours, **stats, ndirect_checked=bool(ranges),
+    print(json.dumps(dict(hours=args.hours, **stats, ndirect_checked=bool(ranges or recent),
                           sessions_with_candidates=matched, candidate_attempts=attempts,
                           candidate_joins=joined), indent=2))
 

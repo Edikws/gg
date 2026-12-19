@@ -107,6 +107,22 @@ class FeedTests(unittest.TestCase):
                 self.publish()
         self.assertFalse(self.dst.exists())
 
+    def test_recheck_published_menu_without_republishing(self):
+        self.publish()
+        dst = self.dst / 'files' / self.blob.name
+        before = self.live.stat().st_mtime_ns
+        self.publish(False)
+        self.assertEqual(before, self.live.stat().st_mtime_ns)
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.sign(notes='changed')
+        with self.assertRaises(ValueError):
+            self.publish(False)
+        (self.pack / 'release.json').write_bytes(self.raw)
+        dst.unlink()
+        with self.assertRaisesRegex(ValueError, 'Incomplete published release'):
+            self.publish(False)
+
     def test_check_publish_monotonic_and_reuse(self):
         self.publish(False)
         self.assertFalse(self.dst.exists())

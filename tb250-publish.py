@@ -158,20 +158,27 @@ def release(root, pack, pin, publish, state=STATE):
             folder(directory)
         for path in (live, latest, blob):
             require(not path.is_symlink(), f'Unexpected link: {path}')
+        already_live = False
         for path in (live, latest):
             if path.exists():
                 old = read(path)
                 previous = manifest(old, key)[0]
                 # An interruption after saving the private high-water mark may
                 # only resume the exact same signed envelope or a later release.
+                if not publish and path == live and old == raw:
+                    already_live = True
+                    continue
                 require(revision > previous or (path == latest and old == raw),
                         f'Revision must be newer than {previous}')
+        if already_live:
+            require(blob.exists() and latest.exists() and read(latest) == raw, 'Incomplete published release')
         if blob.exists():
             require(read(blob, size) == binary, 'Existing public blob is damaged')
-        require(shutil.disk_usage(parent).free > 2**31 + size, 'Keep 2 GiB free on the VDS')
+        if not already_live:
+            require(shutil.disk_usage(parent).free > 2**31 + size, 'Keep 2 GiB free on the VDS')
         print(f'Verified {CHANNEL} revision {revision}, {size} bytes, GameMenu {sha[:16].upper()}')
         if not publish:
-            print('Check OK. No changes.')
+            print('Published menu matches. No changes.' if already_live else 'Check OK. No changes.')
             return
         for directory, mode in ((state, 0o700), (feed, 0o755), (blob.parent, 0o755)):
             if not directory.exists():
